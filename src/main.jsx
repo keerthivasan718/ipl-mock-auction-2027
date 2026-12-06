@@ -98,8 +98,11 @@ const playerPhotoCache = new Map();
 
 function PlayerPortrait({ player, compact = false }) {
   const playerName = player?.player_name || player?.playerName || "Unknown Player";
+  const rawImage = player?.image_url || player?.photo_url || player?.player_image_url || player?.player_photo_url || player?.profile_image || player?.player_image || player?.imageUrl || player?.photoUrl || player?.image || player?.photo || "";
+  const suppliedImageUrl = typeof rawImage === "string" ? rawImage : rawImage?.url || rawImage?.src || "";
   const [imageUrl, setImageUrl] = useState("");
   const [imageFailed, setImageFailed] = useState(false);
+  const [failedSuppliedImageUrl, setFailedSuppliedImageUrl] = useState("");
   const [shouldLoadImage, setShouldLoadImage] = useState(!compact);
   const portraitRef = useRef(null);
   const initials = playerName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "PL";
@@ -124,6 +127,12 @@ function PlayerPortrait({ player, compact = false }) {
   useEffect(() => {
     if (compact && !shouldLoadImage) return;
     let active = true;
+    setImageUrl("");
+    setImageFailed(false);
+    if (suppliedImageUrl && suppliedImageUrl !== failedSuppliedImageUrl) {
+      setImageUrl(suppliedImageUrl);
+      return () => { active = false; };
+    }
     const cacheKey = playerName.toLocaleLowerCase();
     if (playerPhotoCache.has(cacheKey)) {
       setImageUrl(playerPhotoCache.get(cacheKey) || "");
@@ -148,10 +157,10 @@ function PlayerPortrait({ player, compact = false }) {
         if (active) { setImageUrl(""); setImageFailed(false); }
       });
     return () => { active = false; };
-  }, [playerName, compact, shouldLoadImage]);
+  }, [playerName, suppliedImageUrl, failedSuppliedImageUrl, compact, shouldLoadImage]);
 
   return <div ref={portraitRef} className={`playerPhoto${compact ? " playerPhotoCompact" : ""}${imageUrl && !imageFailed ? " hasPlayerImage" : ""}`} aria-label={`${playerName} portrait`}>
-    {imageUrl && !imageFailed ? <img src={imageUrl} alt={playerName} loading={compact ? "lazy" : "eager"} onError={() => setImageFailed(true)} /> : initials}
+    {imageUrl && !imageFailed ? <img src={imageUrl} alt={playerName} loading={compact ? "lazy" : "eager"} onError={() => imageUrl === suppliedImageUrl ? setFailedSuppliedImageUrl(suppliedImageUrl) : setImageFailed(true)} /> : initials}
   </div>;
 }
 
