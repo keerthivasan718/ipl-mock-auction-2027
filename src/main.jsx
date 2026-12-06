@@ -222,7 +222,8 @@ function App() {
   const [timerNow, setTimerNow] = useState(Date.now());
   const [roomReady, setRoomReady] = useState(false);
   const [syncMessage, setSyncMessage] = useState("Connecting to shared auction room…");
-  const [audioEnabled, setAudioEnabled] = useState(false);
+  const [audioEnabled, setAudioEnabled] = useState(() => localStorage.getItem("ipl-auction-team-audio") !== "false");
+  const teamAudioEnabledRef = useRef(localStorage.getItem("ipl-auction-team-audio") !== "false");
   const [micAnnouncerEnabled, setMicAnnouncerEnabled] = useState(() => localStorage.getItem("ipl-auction-voice") === "true");
   const [compactMode, setCompactMode] = useState(() => localStorage.getItem("ipl-auction-compact") === "true");
   const [reduceMotion, setReduceMotion] = useState(() => localStorage.getItem("ipl-auction-motion") === "true");
@@ -306,6 +307,38 @@ function App() {
     window.setTimeout(() => playAuctionTone(659, 0.18, "triangle", 0.075), 130);
     window.setTimeout(() => playAuctionTone(784, 0.28, "triangle", 0.08), 260);
     window.setTimeout(() => playAuctionTone(1047, 0.36, "sine", 0.07), 390);
+  }
+
+  // Original, locally synthesized franchise stings; no external audio files.
+  function playTeamAnthem(team) {
+    if (!teamAudioEnabledRef.current) { playSoldCelebration(); return; }
+    const melodies = {
+      CSK: [659, 784, 988, 784], MI: [523, 659, 784, 1047], RCB: [392, 523, 659, 784],
+      KKR: [587, 740, 880, 1175], DC: [494, 622, 740, 988], SRH: [440, 554, 659, 880],
+      RR: [698, 880, 1047, 1319], PBKS: [587, 698, 880, 1047], GT: [523, 659, 831, 1047], LSG: [440, 587, 740, 988]
+    };
+    unlockAuctionAudio();
+    (melodies[team] || [523, 659, 784, 1047]).forEach((note, index) => window.setTimeout(() => playAuctionTone(note, index === 3 ? 0.3 : 0.16, "triangle", 0.065), index * 115));
+    if ("speechSynthesis" in window && typeof window.SpeechSynthesisUtterance !== "undefined") {
+      const cheers = { MI: "Aala re aala, Mumbai cha Raja aala!", CSK: "Chennai Super Kings! Whistle Podu!", RCB: "Ee Sala Cup Namde! Royal Challengers Bengaluru!", KKR: "Korbo, Lorbo, Jeetbo! Kolkata Knight Riders!", SRH: "Hyderabad! Sunrisers have won!", RR: "Halla Bol! Rajasthan Royals!", PBKS: "Punjab Kings! Chak de!", GT: "Aava De! Gujarat Titans!", DC: "Delhi Capitals! Let's go!", LSG: "Lucknow Super Giants! Let's go!" };
+      const cheer = new window.SpeechSynthesisUtterance(cheers[team] || `${team} have won the player!`);
+      cheer.rate = 1.08; cheer.pitch = 1.15; cheer.volume = 0.85;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(cheer);
+    }
+  }
+
+  async function toggleTeamAudio() {
+    if (teamAudioEnabledRef.current) {
+      teamAudioEnabledRef.current = false;
+      localStorage.setItem("ipl-auction-team-audio", "false");
+      setAudioEnabled(false);
+      return;
+    }
+    await enableAudioFromUserGesture();
+    teamAudioEnabledRef.current = true;
+    localStorage.setItem("ipl-auction-team-audio", "true");
+    setAudioEnabled(true);
   }
 
   function playUnsoldHorn() {
@@ -585,7 +618,7 @@ function App() {
           ? state.lotResult.status + ":" + state.lotResult.playerIndex
           : null;
         if (nextResultKey && nextResultKey !== previousResultKey) {
-          if (state.lotResult.status === "SOLD") playSoldCelebration();
+          if (state.lotResult.status === "SOLD") playTeamAnthem(state.lotResult.team);
           else if (state.lotResult.status === "UNSOLD") playUnsoldHorn();
         }
       }
@@ -1080,6 +1113,75 @@ function App() {
     else { setCurrentPlayerIndex(auctionPlayers.length); setActiveTab("unsold"); setBidTimer((previous) => ({ ...previous, remainingSeconds: 0, deadlineMs: null, running: false, paused: false })); }
   }
 
+  function endAuctionEarly() {
+    if (profile?.role !== "host" || !activeRoom || !auctionStarted || auctionComplete) return;
+    const confirmed = window.confirm("End the auction now? The current valid high bid will be settled, and all remaining players will be marked unsold.");
+    if (!confirmed) return;
+
+    const currentLotAlreadySettled = lotResult?.playerIndex === currentPlayerIndex;
+    let nextPurchases = purchases;
+    let nextTeamSetup = teamSetup;
+    let nextUnsoldPlayers = unsoldPlayers;
+
+    if (currentPlayer && !currentLotAlreadySettled) {
+      const openingBid = getOpeningBid(currentPlayer.reserve_price_lakh);
+      if (bidTeam && currentBid >= openingBid) {
+        const teamSetupForBid = teamSetup[bidTeam];
+        const remainingPurse = Number(teamSetupForBid?.purse);
+        const costCr = currentBid / 100;
+        if (teamSetupForBid && Number.isFinite(remainingPurse) && remainingPurse >= costCr) {
+          nextPurchases = [...purchases, {
+            team: bidTeam,
+            playerId: currentPlayer.id,
+            playerName: currentPlayer.player_name,
+            amountLakh: currentBid,
+            country: currentPlayer.country
+          }];
+          nextTeamSetup = {
+            ...teamSetup,
+            [bidTeam]: { ...teamSetupForBid, purse: (remainingPurse - costCr).toFixed(2) }
+          };
+        } else {
+          nextUnsoldPlayers = [...unsoldPlayers, {
+            playerId: currentPlayer.id,
+            playerName: currentPlayer.player_name,
+            country: currentPlayer.country,
+            reservePriceLakh: currentPlayer.reserve_price_lakh
+          }];
+        }
+      } else {
+        nextUnsoldPlayers = [...unsoldPlayers, {
+          playerId: currentPlayer.id,
+          playerName: currentPlayer.player_name,
+          country: currentPlayer.country,
+          reservePriceLakh: currentPlayer.reserve_price_lakh
+        }];
+      }
+    }
+
+    const remainingPlayers = auctionPlayers.slice(currentPlayerIndex + 1);
+    const knownUnsoldIds = new Set(nextUnsoldPlayers.map((player) => String(player.playerId)));
+    nextUnsoldPlayers = [
+      ...nextUnsoldPlayers,
+      ...remainingPlayers
+        .filter((player) => !knownUnsoldIds.has(String(player.id)))
+        .map((player) => ({
+          playerId: player.id,
+          playerName: player.player_name,
+          country: player.country,
+          reservePriceLakh: player.reserve_price_lakh
+        }))
+    ];
+
+    setPurchases(nextPurchases);
+    setTeamSetup(nextTeamSetup);
+    setUnsoldPlayers(nextUnsoldPlayers);
+    setCurrentPlayerIndex(auctionPlayers.length);
+    setLotResult(null);
+    setBidTimer((previous) => ({ ...previous, remainingSeconds: 0, deadlineMs: null, running: false, paused: false }));
+    setActiveTab("overview");
+  }
+
   function toggleAuctionPause() {
     if (profile?.role !== "host") return;
     if (bidTimer.running) {
@@ -1117,7 +1219,7 @@ function App() {
     const resultSoundKey = currentPlayer.id || currentPlayerIndex;
     if (lastResolvedSoundRef.current !== resultSoundKey) {
       lastResolvedSoundRef.current = resultSoundKey;
-      if (hasBid) playSoldCelebration(); else playUnsoldHorn();
+      if (hasBid) playTeamAnthem(bidTeam); else playUnsoldHorn();
     }
     setLotResult(hasBid
       ? { playerName: currentPlayer.player_name, status: "SOLD", team: bidTeam, amountLakh: currentBid, playerIndex: currentPlayerIndex }
@@ -1456,27 +1558,44 @@ function App() {
         )}
 
         {session && activeRoom && auctionStarted && (
-        <nav className="mainNav">
+        <nav className={`mainNav${unsoldAuctionComplete ? " mainNavComplete" : ""}`} aria-label="Auction pages">
           {unsoldAuctionComplete ? (
             <>
-              <button className={activeTab === "teams" ? "active" : ""} onClick={() => setActiveTab("teams")}><span>03</span> Team Overview</button>
-              <button className={activeTab === "players" ? "active" : ""} onClick={() => setActiveTab("players")}><span>05</span> Player Directory</button>
+              <button className={activeTab === "overview" ? "active" : ""} onClick={() => setActiveTab("overview")}><span>01</span> Overview</button>
+              <button className={activeTab === "teams" ? "active" : ""} onClick={() => setActiveTab("teams")}><span>02</span> Teams</button>
+              <button className={activeTab === "players" ? "active" : ""} onClick={() => setActiveTab("players")}><span>03</span> Players</button>
             </>
           ) : (
             <>
-              <button className={activeTab === "live" ? "active" : ""} onClick={() => setActiveTab("live")}><span>02</span> Live Auction</button>
-              <button className={activeTab === "teams" ? "active" : ""} onClick={() => setActiveTab("teams")}><span>03</span> Team Overview</button>
-              <button className={activeTab === "unsold" ? "active" : ""} onClick={() => setActiveTab("unsold")}><span>04</span> Unsold Players</button>
-              <button className={activeTab === "players" ? "active" : ""} onClick={() => setActiveTab("players")}><span>05</span> Player Directory</button>
+              <button className={activeTab === "overview" ? "active" : ""} onClick={() => setActiveTab("overview")}><span>01</span> Overview</button>
+              <button className={activeTab === "live" ? "active" : ""} onClick={() => setActiveTab("live")}><span>02</span> Live</button>
+              <button className={activeTab === "teams" ? "active" : ""} onClick={() => setActiveTab("teams")}><span>03</span> Teams</button>
+              <button className={activeTab === "unsold" ? "active" : ""} onClick={() => setActiveTab("unsold")}><span>04</span> Unsold</button>
+              <button className={activeTab === "players" ? "active" : ""} onClick={() => setActiveTab("players")}><span>05</span> Players</button>
             </>
           )}
         </nav>)}
 
+        {session && activeRoom && auctionStarted && activeTab === "overview" && (
+          <main><section className="panel auctionOverviewPage">
+            <div className="sectionHead"><div><p className="eyebrow">AUCTION SNAPSHOT</p><h1>Room Overview</h1><p className="muted">Sales, spending and recent bids at a glance.</p></div><button className="secondary" onClick={exportAuctionReport} disabled={!bidHistory.length && !purchases.length && !unsoldPlayers.length}>⇩ Export CSV</button></div>
+            <div className="auctionAnalyticsGrid" aria-label="Auction statistics">
+              <article><span>LOTS SOLD</span><strong>{purchases.length}</strong><small>completed sales</small></article><article><span>UNSOLD</span><strong>{unsoldPlayers.length}</strong><small>awaiting review</small></article>
+              <article><span>VALID BIDS</span><strong>{bidHistory.length}</strong><small>recorded in auction</small></article><article><span>TOTAL SPEND</span><strong>{formatBid(totalAuctionSpendLakh)}</strong><small>across all franchises</small></article>
+              <article><span>HIGHEST SALE</span><strong>{highestSale ? formatBid(highestSale.amountLakh) : "—"}</strong><small>{highestSale?.playerName || "No completed sales"}</small></article><article><span>TOP SPENDER</span><strong>{topSpendingTeam?.spend ? topSpendingTeam.team : "—"}</strong><small>{topSpendingTeam?.spend ? formatBid(topSpendingTeam.spend) + " committed" : "No spend recorded"}</small></article>
+            </div>
+            <section className="recentBidsPanel"><div className="recentBidsHead"><div><h2>Recent Bids</h2><p className="muted">Latest accepted offers across the room.</p></div><span>{bidHistory.length} TOTAL</span></div>
+              {bidHistory.length ? <div className="recentBidsList">{bidHistory.slice(-8).reverse().map((entry, index) => <div className="recentBidRow" key={`${entry.createdAt || "bid"}-${entry.playerId || entry.playerIndex}-${index}`}><div><strong>{entry.playerName || "Player"}</strong><small>{entry.team} · {entry.createdAt && Number.isFinite(Date.parse(entry.createdAt)) ? new Date(entry.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "Time unavailable"}</small></div><span>{formatBid(entry.amountLakh)}</span></div>)}</div> : <p className="analyticsEmpty">No bid events have been recorded for this auction yet.</p>}
+            </section>
+          </section></main>
+        )}
+
         {session && activeRoom && auctionStarted && activeTab === "live" && profile && (
           <main>
-            {auctionComplete ? <section className="panel livePanel"><p className="eyebrow">MAIN AUCTION COMPLETE</p><h1>All {players.length} Players Have Been Auctioned</h1><p className="muted">The main auction has finished. Review the unsold list and proceed with the unsold auction round.</p><div className="auctionButtons"><button className="primary" onClick={() => setActiveTab("unsold")}>View Unsold Auction Round · {unsoldPlayers.length} Players</button><button className="secondary" onClick={() => setActiveTab("teams")}>Team Overview</button></div></section> : currentPlayer && (
+            {auctionComplete ? <section className="panel livePanel"><p className="eyebrow">MAIN AUCTION COMPLETE</p><h1>All {players.length} Players Have Been Auctioned</h1><p className="muted">The main auction has finished. Review the unsold list and proceed with the unsold auction round.</p><div className="auctionButtons"><button className="primary" onClick={() => setActiveTab("unsold")}>View Unsold Auction Round · {unsoldPlayers.length} Players</button><button className="secondary" onClick={() => setActiveTab("teams")}>Team Overview</button><button className="secondary" onClick={() => setActiveTab("overview")}>{profile.role === "host" ? "End Auction · View Results" : "View Results"}</button></div></section> : currentPlayer && (
             <section className="panel livePanel">
               <div className="sectionHead"><div><p className="eyebrow">LIVE PLAYER NOMINATION</p><h1>On the Auction Block</h1><p className="muted">Player {currentPlayerIndex + 1} of {players.length} · Set {currentPlayer.set_code}</p></div><div className={bidTimer.running ? "pill livePill" : "pill pausedPill"}><span className={bidTimer.running ? "liveIndicator" : "pausedIndicator"}></span> {biddingStatus}</div></div>
+              <div className="auctionProgress" aria-label={`${currentPlayerIndex} of ${players.length} players completed`}><div><span>AUCTION PROGRESS</span><strong>{currentPlayerIndex}/{players.length} <small>players completed</small></strong></div><div className="auctionProgressTrack"><i style={{ width: `${players.length ? Math.min(100, currentPlayerIndex / players.length * 100) : 0}%` }} /></div></div>
               {hostAnnouncement && <aside className="hostAnnouncementBanner" role="status"><span>HOST ANNOUNCEMENT</span><p>{hostAnnouncement}</p></aside>}
               {profile.role === "host" && <section className="hostAnnouncementComposer">
                 <label htmlFor="host-announcement">Broadcast to everyone</label>
@@ -1487,6 +1606,7 @@ function App() {
                 <div className={micAnnouncerEnabled ? "micSignal micSignalLive" : "micSignal"} aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
                 <div className="micStatus"><strong>{!speechVoiceAvailable ? "VOICE NOT AVAILABLE" : micAnnouncerEnabled ? "AUCTIONEER LIVE" : "AUCTIONEER OFF"}</strong><span>{!speechVoiceAvailable ? "This browser has no speech voice" : micAnnouncerEnabled ? "Player and result calls enabled" : "Turn on voice player calls"}</span></div>
                 <div className="micActions">
+                  <button className={audioEnabled ? "micToggle active" : "micToggle"} onClick={toggleTeamAudio} aria-pressed={audioEnabled}>{audioEnabled ? "♫ Team cheers on" : "♫ Team cheers off"}</button>
                   <button className={micAnnouncerEnabled ? "micToggle active" : "micToggle"} onClick={toggleMicAnnouncer} aria-pressed={micAnnouncerEnabled} disabled={!speechVoiceAvailable}>{micAnnouncerEnabled ? "◉ Voice On" : "◉ Enable Voice"}</button>
                   <button className="secondary micReplay" onClick={() => announcePlayer(currentPlayer)} disabled={!speechVoiceAvailable}>{"▶ Announce Player"}</button>
                 </div>
@@ -1504,7 +1624,7 @@ function App() {
                     <label className="timerSettingLabel">Seconds per bid<input type="number" min={MIN_BID_TIMER_SECONDS} max={MAX_BID_TIMER_SECONDS} step="1" value={timerDraft} onChange={(event) => setTimerDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") applyAuctionTimer(); }} /></label>
                     <button className="primary applyTimerButton" onClick={applyAuctionTimer} disabled={authBusy || Number(timerDraft) === Number(bidTimer.durationSeconds)}>{authBusy ? "Applying…" : "Apply timer"}</button>
                     <button className={bidTimer.paused ? "primary" : "secondary"} onClick={toggleAuctionPause} disabled={!auctionStarted || (!bidTimer.running && !bidTimer.paused)}>{bidTimer.paused ? "▶ Resume" : "Ⅱ Pause"}</button>
-                    <details className="moreHostActions"><summary>More actions <span>⌄</span></summary><div><button className="secondary" onClick={skipCurrentPlayer} disabled={Boolean(lotResult)}>Skip this player</button><button className="secondary" onClick={skipCurrentSet} disabled={Boolean(lotResult)}>Skip this set</button><button className="danger" onClick={resetAuction}>Reset this auction</button></div></details>
+                    <details className="moreHostActions"><summary>More actions <span>⌄</span></summary><div><button className="danger" onClick={endAuctionEarly}>End auction now</button><button className="secondary" onClick={skipCurrentPlayer} disabled={Boolean(lotResult)}>Skip this player</button><button className="secondary" onClick={skipCurrentSet} disabled={Boolean(lotResult)}>Skip this set</button><button className="danger" onClick={resetAuction}>Reset this auction</button></div></details>
                   </div>
                 </div>}
                 <p className="timerHelperText">Every valid bid resets the countdown to {bidTimer.durationSeconds} seconds. {profile.role === "host" ? "Timer changes apply to everyone in this room." : "The host controls the timer."}</p>
@@ -1610,20 +1730,6 @@ function App() {
           <main>
             <section className="panel">
               <div className="sectionHead"><div><p className="eyebrow">FRANCHISE DASHBOARD</p><h1>Team Overview</h1><p className="muted">Purse and roster usage for all ten franchises. Maximum squad size: 25, including up to 8 overseas players.{profile.role === "host" ? " Host edits save to the shared room automatically." : ""}</p></div><div className="dashboardActions"><div className="pill">10 FRANCHISES</div><button className="secondary" onClick={exportAuctionReport} disabled={!bidHistory.length && !purchases.length && !unsoldPlayers.length}>⇩ Export CSV</button></div></div>
-              <div className="auctionAnalyticsGrid" aria-label="Auction statistics">
-                <article><span>LOTS SOLD</span><strong>{purchases.length}</strong><small>completed sales</small></article>
-                <article><span>UNSOLD</span><strong>{unsoldPlayers.length}</strong><small>awaiting review</small></article>
-                <article><span>VALID BIDS</span><strong>{bidHistory.length}</strong><small>recorded in auction</small></article>
-                <article><span>TOTAL SPEND</span><strong>{formatBid(totalAuctionSpendLakh)}</strong><small>across all franchises</small></article>
-                <article><span>HIGHEST SALE</span><strong>{highestSale ? formatBid(highestSale.amountLakh) : "—"}</strong><small>{highestSale?.playerName || "No completed sales"}</small></article>
-                <article><span>TOP SPENDER</span><strong>{topSpendingTeam?.spend ? topSpendingTeam.team : "—"}</strong><small>{topSpendingTeam?.spend ? formatBid(topSpendingTeam.spend) + " committed" : "No spend recorded"}</small></article>
-              </div>
-              <section className="recentBidsPanel">
-                <div className="recentBidsHead"><div><h2>Recent Bids</h2><p className="muted">Latest accepted offers across the room.</p></div><span>{bidHistory.length} TOTAL</span></div>
-                {bidHistory.length
-                  ? <div className="recentBidsList">{bidHistory.slice(-8).reverse().map((entry, index) => <div className="recentBidRow" key={`${entry.createdAt || "bid"}-${entry.playerId || entry.playerIndex}-${index}`}><div><strong>{entry.playerName || "Player"}</strong><small>{entry.team} · {entry.createdAt && Number.isFinite(Date.parse(entry.createdAt)) ? new Date(entry.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "Time unavailable"}</small></div><span>{formatBid(entry.amountLakh)}</span></div>)}</div>
-                  : <p className="analyticsEmpty">No bid events have been recorded for this auction yet.</p>}
-              </section>
               <div className="teamToolbar">
                 <label className="teamSearchField">Find franchise<input type="search" value={teamSearch} onChange={(event) => setTeamSearch(event.target.value)} placeholder="Search CSK, RCB, MI…" /></label>
                 <label className="teamSortField">Rank by<select value={teamSort} onChange={(event) => setTeamSort(event.target.value)}><option value="default">Default order</option><option value="purse-high">Highest purse</option><option value="purse-low">Lowest purse</option><option value="squad-high">Most squad used</option><option value="overseas-high">Most overseas used</option></select></label>
