@@ -229,6 +229,7 @@ footer b{color:#f5c400;margin:0 5px}
 .teamMetric span{font-size:9px;letter-spacing:.7px;line-height:1.45;min-height:26px}
 .teamMetric strong{font-size:clamp(17px,2vw,21px);line-height:1.2;margin-top:9px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .teamMetric strong small{font-size:10px;margin-left:4px;color:#8498b7}
+.teamMetric>small{display:block;margin-top:5px;color:#91a3bf;font-size:9px;line-height:1.35;font-variant-numeric:tabular-nums}
 .purseMetric strong{color:var(--team-color);font-size:clamp(16px,1.8vw,20px)}
 .purseMetric strong small{color:#a9bad4}
 .teamPurchasesDropdown{border:1px solid #293b55;background:#0b1422;border-radius:13px;overflow:hidden}
