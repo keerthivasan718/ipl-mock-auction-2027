@@ -1778,7 +1778,7 @@ function App() {
                   <button className="secondary micReplay" onClick={() => announcePlayer(currentPlayer)} disabled={!speechVoiceAvailable}>{"▶ Announce Player"}</button>
                 </div>
               </div>
-              <div className="playerCard playerCardReveal" key={currentPlayer.id} style={{ "--team-color": TEAM_COLORS[bidTeam] }}><PlayerPortrait player={currentPlayer} /><div className="playerInfo"><span className="playerTag">{currentPlayer.specialization || "PLAYER"} · {currentPlayer.country || "COUNTRY"}</span><h2>{currentPlayer.player_name}</h2><p>{currentPlayer.country} <span className="bulletSep">•</span> {currentPlayer.specialization} <span className="bulletSep">•</span> Age {currentPlayer.age || "—"}</p><div className="basePrice">BASE PRICE <strong>{formatBid(currentPlayer.reserve_price_lakh)}</strong></div></div></div>
+              <div className="playerCard playerCardReveal" key={currentPlayer.id} style={{ "--team-color": TEAM_COLORS[bidTeam] || "#f5c400" }}><PlayerPortrait player={currentPlayer} /><div className="playerInfo"><span className="playerTag">{currentPlayer.specialization || "PLAYER"} · {currentPlayer.country || "COUNTRY"}</span><h2>{currentPlayer.player_name}</h2><p>{currentPlayer.country} <span className="bulletSep">•</span> {currentPlayer.specialization} <span className="bulletSep">•</span> Age {currentPlayer.age || "—"}</p><div className="basePrice">BASE PRICE <strong>{formatBid(currentPlayer.reserve_price_lakh)}</strong></div></div></div>
               <section className="bidTimerPanel" aria-label="Auction timer">
                 <div className="timerDisplay">
                   <span className="timerEyebrow">LOT COUNTDOWN</span>
@@ -1829,7 +1829,7 @@ function App() {
                     const isCurrent = String(currentPlayer?.id) === id;
                     const status = sale ? "SOLD · " + sale.team : isCurrent ? "ON THE BLOCK" : isUnsold ? "UNSOLD" : "UPCOMING";
                     return <article className="directoryPlayerCard" key={player.id}>
-                      <div className="playerDirectoryAvatar" aria-hidden="true">{String(player.player_name || "PL").split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</div>
+                      <PlayerPortrait player={player} compact />
                       <div className="directoryPlayerInfo"><strong>{player.player_name}</strong><span>{player.country || "Country unavailable"} · {player.specialization || "Player"} · Set {player.set_code || "—"}</span><small>{sale ? "Winning bid " + formatBid(sale.amountLakh) : "Base price " + formatBid(player.reserve_price_lakh)}</small></div>
                       <span className={"directoryPlayerStatus" + (sale ? " sold" : isCurrent ? " current" : isUnsold ? " unsold" : "")}>{status}</span>
                     </article>;
