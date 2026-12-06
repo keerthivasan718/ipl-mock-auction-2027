@@ -14,6 +14,7 @@ A real-time IPL auction room for franchise owners and a Host. The app keeps the 
 - Recent accepted-bid history and downloadable CSV results.
 - Shared host announcements and a responsive live auction dashboard.
 - Unsold-player selection and a separate unsold auction round.
+- Host can archive a finished room without deleting its results; archived rooms remain viewable but read-only.
 
 ## Local setup
 
@@ -27,10 +28,11 @@ A real-time IPL auction room for franchise owners and a Host. The app keeps the 
    4. `unsold_auction.sql`
    5. `multi-room-auctions.sql`
    6. `late-team-join-and-co-owners.sql` to enable late team selection and co-ownership.
+   7. `archive-auction-rooms.sql` to let Hosts archive finished rooms while retaining read-only results.
 5. In Supabase Auth settings, enable anonymous sign-ins so guests can create rooms, host auctions, join rooms, and claim franchises. Configure CAPTCHA/rate limits before opening guest access publicly.
 6. Start the app with `npm run dev`.
 
-When updating an existing Supabase project, run `multi-room-auctions.sql` after the earlier scripts, then run `late-team-join-and-co-owners.sql`. These add room-scoped memberships and auctions, disable the old single-room RPCs, and enable co-ownership and late team claims. Existing team claims in the old room are not carried into a new room.
+When updating an existing Supabase project, run `multi-room-auctions.sql` after the earlier scripts, then run `late-team-join-and-co-owners.sql` and `archive-auction-rooms.sql`. These add room-scoped memberships and auctions, disable the old single-room RPCs, enable co-ownership and late team claims, and provide read-only room archiving. Existing team claims in the old room are not carried into a new room.
 
 ## Roles and controls
 

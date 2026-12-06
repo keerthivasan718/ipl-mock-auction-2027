@@ -175,6 +175,7 @@ function App() {
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
   const [activeRoom, setActiveRoom] = useState(null);
+  const isRoomArchived = Boolean(activeRoom?.archived_at);
   const [myRooms, setMyRooms] = useState([]);
   const [roomNameDraft, setRoomNameDraft] = useState("IPL Mock Auction");
   const [roomCodeDraft, setRoomCodeDraft] = useState("");
@@ -478,6 +479,35 @@ function App() {
     }
   }
 
+  async function archiveAuctionRoom() {
+    if (profile?.role !== "host" || !activeRoom || isRoomArchived) return;
+    if (!roomCanArchive) {
+      setAuthMessage("Finish the auction before archiving this room. Use “End auction now” to finish early.");
+      return;
+    }
+    const confirmed = window.confirm("Archive this room? The saved auction and results will remain available to members as read-only, and bidding cannot resume.");
+    if (!confirmed) return;
+    setRoomBusy(true);
+    setAuthMessage("");
+    try {
+      const { data, error } = await supabase.rpc("close_auction_room_for_room", { p_room_id: activeRoom.room_id });
+      if (error) throw error;
+      if (!data?.archived_at) throw new Error("The archive operation returned no archive timestamp.");
+      setActiveRoom((previous) => previous?.room_id === activeRoom.room_id
+        ? { ...previous, archived_at: data.archived_at }
+        : previous);
+      setMyRooms((previous) => previous.map((room) => room.room_id === activeRoom.room_id
+        ? { ...room, status: "closed" }
+        : room));
+      setSyncMessage("Room archived; saved results are read-only");
+      setAuthMessage("Room archived. Saved results are now read-only.");
+    } catch (archiveError) {
+      setAuthMessage("Could not archive room: " + getErrorMessage(archiveError));
+    } finally {
+      setRoomBusy(false);
+    }
+  }
+
   function speakAuctionLine(line) {
     if (!window.speechSynthesis || typeof window.SpeechSynthesisUtterance === "undefined") return false;
     window.speechSynthesis.cancel();
@@ -592,6 +622,36 @@ function App() {
   }, [session?.user?.id, activeRoom?.room_id]);
 
   useEffect(() => {
+    if (!session || !activeRoom) return;
+    let active = true;
+    const refreshRoomArchiveStatus = async () => {
+      const { data, error } = await supabase
+        .from("auction_rooms")
+        .select("archived_at")
+        .eq("room_id", activeRoom.room_id)
+        .maybeSingle();
+      if (!active) return;
+      if (error) {
+        setSyncMessage("Could not refresh room archive status: " + error.message);
+        return;
+      }
+      if (!data) return;
+      if (data.archived_at && !isRoomArchived) {
+        setActiveRoom((previous) => previous?.room_id === activeRoom.room_id && previous.archived_at !== data.archived_at
+          ? { ...previous, archived_at: data.archived_at }
+          : previous);
+        setMyRooms((previous) => previous.map((room) => room.room_id === activeRoom.room_id
+          ? { ...room, status: "closed" }
+          : room));
+        setSyncMessage("Room archived; saved results are read-only");
+      }
+    };
+    refreshRoomArchiveStatus();
+    const interval = window.setInterval(refreshRoomArchiveStatus, 3000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [session?.user?.id, activeRoom?.room_id, isRoomArchived]);
+
+  useEffect(() => {
     if (profile?.role === "owner" && profile.franchise) setActiveTab("live");
   }, [profile?.franchise, profile?.role]);
 
@@ -700,7 +760,7 @@ function App() {
   }, [session?.user?.id, activeRoom?.room_id]);
 
   useEffect(() => {
-    if (!roomReady || !session || !activeRoom || !profile || !["host", "owner", "co_owner"].includes(profile.role)) return;
+    if (!roomReady || !session || !activeRoom || isRoomArchived || !profile || !["host", "owner", "co_owner"].includes(profile.role)) return;
     // Hosts publish room state normally. Owners may only call the RPC for an explicit bid action.
     if (["owner", "co_owner"].includes(profile.role)) {
       if (ownerBidRequestHandled.current >= ownerBidRequestCount.current) return;
@@ -787,7 +847,7 @@ function App() {
       }
       setSyncMessage("Auction sync failed: " + getErrorMessage(syncError));
     });
-  }, [roomReady, session, activeRoom?.room_id, profile, teamSetup, currentPlayerIndex, currentBid, bidTeam, purchases, bidHistory, hostAnnouncement, unsoldPlayers, bidTimer, auctionStarted, playerOrderIds, lotResult, unsoldAuctionStarted, finalUnsoldAuctionPlayers]);
+  }, [roomReady, session, activeRoom?.room_id, activeRoom?.archived_at, isRoomArchived, profile, teamSetup, currentPlayerIndex, currentBid, bidTeam, purchases, bidHistory, hostAnnouncement, unsoldPlayers, bidTimer, auctionStarted, playerOrderIds, lotResult, unsoldAuctionStarted, finalUnsoldAuctionPlayers]);
 
   const auctionPlayers = useMemo(() => {
     if (unsoldAuctionStarted) return finalUnsoldAuctionPlayers.map((entry) => players.find((player) => String(player.id) === String(entry.playerId))).filter(Boolean);
@@ -863,6 +923,7 @@ function App() {
   const speechVoiceAvailable = typeof window !== "undefined" && "speechSynthesis" in window && typeof window.SpeechSynthesisUtterance !== "undefined";
   const auctionComplete = auctionStarted && currentPlayerIndex >= auctionPlayers.length;
   const unsoldAuctionComplete = unsoldAuctionStarted && auctionComplete;
+  const roomCanArchive = !auctionStarted || auctionComplete;
   const biddingStatus = auctionComplete
     ? "AUCTION COMPLETE"
     : !auctionStarted
@@ -941,7 +1002,7 @@ function App() {
   }
 
   async function resetAuction() {
-    if (profile?.role !== "host" || !activeRoom) return;
+    if (profile?.role !== "host" || !activeRoom || isRoomArchived) return;
     const confirmed = window.confirm("Start a new auction? This clears all purchases, unsold players, bids and auction progress, and restores the original purse and slot values for every team. Team ownership selections will be kept.");
     if (!confirmed) return;
     setAuthBusy(true);
@@ -975,7 +1036,7 @@ function App() {
   }
 
   async function applyAuctionTimer() {
-    if (profile?.role !== "host" || !activeRoom) return;
+    if (profile?.role !== "host" || !activeRoom || isRoomArchived) return;
     const seconds = Number(timerDraft);
     if (!Number.isInteger(seconds) || seconds < MIN_BID_TIMER_SECONDS || seconds > MAX_BID_TIMER_SECONDS) {
       setAuthMessage(`Choose a whole number from ${MIN_BID_TIMER_SECONDS} to ${MAX_BID_TIMER_SECONDS} seconds.`);
@@ -1001,7 +1062,7 @@ function App() {
   }
 
   function startAuction() {
-    if (profile?.role !== "host" || auctionStarted || !players.length) return;
+    if (profile?.role !== "host" || isRoomArchived || auctionStarted || !players.length) return;
     const grouped = [];
     for (const player of players) {
       const last = grouped[grouped.length - 1];
@@ -1030,7 +1091,7 @@ function App() {
 
 
   async function submitUnsoldSelection() {
-    if (!activeRoom || !["owner", "co_owner", "host"].includes(profile?.role) || (["owner", "co_owner"].includes(profile.role) && !profile.franchise) || unsoldSelectionBusy) return;
+    if (!activeRoom || isRoomArchived || !["owner", "co_owner", "host"].includes(profile?.role) || (["owner", "co_owner"].includes(profile.role) && !profile.franchise) || unsoldSelectionBusy) return;
     setUnsoldSelectionBusy(true);
     setUnsoldSelectionMessage("");
     const { data, error } = await supabase.rpc("submit_unsold_selection_for_room", {
@@ -1060,7 +1121,7 @@ function App() {
   }, [profile?.role, activeRoom?.room_id, auctionComplete, activeTab, unsoldAuctionStarted]);
 
   async function startUnsoldAuctionRound() {
-    if (profile?.role !== "host" || !activeRoom || unsoldAuctionStarted || unsoldSelectionBusy) return;
+    if (profile?.role !== "host" || !activeRoom || isRoomArchived || unsoldAuctionStarted || unsoldSelectionBusy) return;
     setUnsoldSelectionBusy(true);
     setUnsoldSelectionMessage("");
     const { data, error } = await supabase.rpc("create_unsold_auction_list_for_room", { p_room_id: activeRoom.room_id });
@@ -1091,7 +1152,7 @@ function App() {
   }
 
   function skipCurrentPlayer() {
-    if (profile?.role !== "host" || !auctionStarted || !currentPlayer || lotResult) return;
+    if (profile?.role !== "host" || isRoomArchived || !auctionStarted || !currentPlayer || lotResult) return;
     // Mark this index resolved so timer-expiry settlement cannot override the skip.
     resolvedPlayerIndex.current = currentPlayerIndex;
     setUnsoldPlayers((previous) => previous.some((player) => player.playerId === currentPlayer.id)
@@ -1102,7 +1163,7 @@ function App() {
   }
 
   function skipCurrentSet() {
-    if (profile?.role !== "host" || !auctionStarted || !currentPlayer || lotResult) return;
+    if (profile?.role !== "host" || isRoomArchived || !auctionStarted || !currentPlayer || lotResult) return;
     const setCode = currentPlayer.set_code; let setEndIndex = currentPlayerIndex;
     while (setEndIndex + 1 < auctionPlayers.length && auctionPlayers[setEndIndex + 1].set_code === setCode) setEndIndex += 1;
     const skipped = auctionPlayers.slice(currentPlayerIndex, setEndIndex + 1);
@@ -1114,7 +1175,7 @@ function App() {
   }
 
   function endAuctionEarly() {
-    if (profile?.role !== "host" || !activeRoom || !auctionStarted || auctionComplete) return;
+    if (profile?.role !== "host" || isRoomArchived || !activeRoom || !auctionStarted || auctionComplete) return;
     const confirmed = window.confirm("End the auction now? The current valid high bid will be settled, and all remaining players will be marked unsold.");
     if (!confirmed) return;
 
@@ -1183,7 +1244,7 @@ function App() {
   }
 
   function toggleAuctionPause() {
-    if (profile?.role !== "host") return;
+    if (profile?.role !== "host" || isRoomArchived) return;
     if (bidTimer.running) {
       setBidTimer((previous) => ({ ...previous, remainingSeconds: timerRemaining, deadlineMs: null, running: false, paused: true }));
     } else if (bidTimer.paused && timerRemaining > 0) {
@@ -1193,16 +1254,16 @@ function App() {
 
   // On the first load, the host starts the first player's countdown automatically.
   useEffect(() => {
-    if (profile?.role !== "host" || !auctionStarted || !roomReady || !currentPlayer || bidTimer.running || bidTimer.paused || Number(bidTimer.remainingSeconds || 0) <= 0) return;
+    if (profile?.role !== "host" || isRoomArchived || !auctionStarted || !roomReady || !currentPlayer || bidTimer.running || bidTimer.paused || Number(bidTimer.remainingSeconds || 0) <= 0) return;
     setBidTimer((previous) => {
       const durationSeconds = Number(previous.durationSeconds) || DEFAULT_BID_TIMER_SECONDS;
       return { ...previous, durationSeconds, remainingSeconds: durationSeconds, deadlineMs: Date.now() + durationSeconds * 1000, running: true };
     });
-  }, [profile, auctionStarted, roomReady, currentPlayer, bidTimer.running, bidTimer.remainingSeconds]);
+  }, [profile, isRoomArchived, auctionStarted, roomReady, currentPlayer, bidTimer.running, bidTimer.remainingSeconds]);
 
   // Host automatically resolves the lot when the shared countdown expires.
   useEffect(() => {
-    if (profile?.role !== "host" || !auctionStarted || timerRemaining > 0 || resolvedPlayerIndex.current === currentPlayerIndex || !currentPlayer) return;
+    if (profile?.role !== "host" || isRoomArchived || !auctionStarted || timerRemaining > 0 || resolvedPlayerIndex.current === currentPlayerIndex || !currentPlayer) return;
     resolvedPlayerIndex.current = currentPlayerIndex;
     const openingBid = getOpeningBid(currentPlayer.reserve_price_lakh);
     const hasBid = Boolean(bidTeam) && currentBid >= openingBid;
@@ -1225,7 +1286,7 @@ function App() {
       ? { playerName: currentPlayer.player_name, status: "SOLD", team: bidTeam, amountLakh: currentBid, playerIndex: currentPlayerIndex }
       : { playerName: currentPlayer.player_name, status: "UNSOLD", playerIndex: currentPlayerIndex });
     setBidTimer((previous) => ({ ...previous, remainingSeconds: 0, deadlineMs: null, running: false }));
-  }, [profile, auctionStarted, bidTimer.running, timerRemaining, currentPlayerIndex, currentPlayer, currentBid, bidTeam, teamSetup, auctionPlayers]);
+  }, [profile, isRoomArchived, auctionStarted, bidTimer.running, timerRemaining, currentPlayerIndex, currentPlayer, currentBid, bidTeam, teamSetup, auctionPlayers]);
 
   // Keep the lot outcome visible for three seconds before advancing the player.
   useEffect(() => {
@@ -1304,7 +1365,7 @@ function App() {
   }
 
   async function handleClaimTeam(selectedTeam) {
-    if (!activeRoom) { setAuthMessage("Join an auction before selecting a franchise."); return; }
+    if (!activeRoom || isRoomArchived) { setAuthMessage(isRoomArchived ? "This auction room is archived and read-only." : "Join an auction before selecting a franchise."); return; }
     setAuthBusy(true);
     setAuthMessage("");
     try {
@@ -1334,7 +1395,7 @@ function App() {
   }
 
   async function removeFranchiseOwner(userId, team) {
-    if (profile?.role !== "host") return;
+    if (profile?.role !== "host" || isRoomArchived) return;
     const confirmed = window.confirm("Remove " + (franchiseOwners.find((entry) => entry.user_id === userId)?.owner_name || "this owner") + " from " + team + "? They will be able to select another available team.");
     if (!confirmed) return;
     setAuthBusy(true);
@@ -1366,7 +1427,7 @@ function App() {
   }
 
   function publishHostAnnouncement() {
-    if (profile?.role !== "host") return;
+    if (profile?.role !== "host" || isRoomArchived) return;
     const message = announcementDraft.trim();
     if (!message) return;
     setHostAnnouncement(message);
@@ -1374,12 +1435,13 @@ function App() {
   }
 
   function clearHostAnnouncement() {
-    if (profile?.role !== "host") return;
+    if (profile?.role !== "host" || isRoomArchived) return;
     setHostAnnouncement("");
     setAnnouncementDraft("");
   }
 
   function updateTeamField(team, field, value) {
+    if (isRoomArchived) return;
     setTeamSetup((previous) => ({ ...previous, [team]: { ...previous[team], [field]: value } }));
   }
 
@@ -1422,7 +1484,7 @@ function App() {
 
   function handleNextBid() {
     const team = profile?.franchise;
-    if (!team || bidSubmitting || pendingBidSnapshot.current) return;
+    if (!team || isRoomArchived || bidSubmitting || pendingBidSnapshot.current) return;
     const blockReason = getBidBlockReason(team);
     if (blockReason) { setBidMessage(blockReason); return; }
     setBidMessage("");
@@ -1463,7 +1525,7 @@ function App() {
           <div className="headerMeta"><span className="liveIndicator"></span> AUCTION CONTROL <span className="metaDivider">/</span> {players.length} PLAYERS DATABASE</div>
           <button className="displaySettingsButton" onClick={() => setShowDisplaySettings((value) => !value)} aria-expanded={showDisplaySettings}>⚙ Display</button>
           {showDisplaySettings && <div className="displaySettingsPanel"><strong>Display settings</strong><label><input type="checkbox" checked={compactMode} onChange={(event) => { setCompactMode(event.target.checked); localStorage.setItem("ipl-auction-compact", String(event.target.checked)); }} /> Compact dashboard</label><label><input type="checkbox" checked={reduceMotion} onChange={(event) => { setReduceMotion(event.target.checked); localStorage.setItem("ipl-auction-motion", String(event.target.checked)); }} /> Reduce motion</label><label><input type="checkbox" checked={micAnnouncerEnabled} onChange={toggleMicAnnouncer} disabled={!speechVoiceAvailable} /> Auction voice calls</label><small>Display preferences are saved on this device</small></div>}
-          {session && activeRoom && profile?.role === "host" && auctionStarted && <div className="headerMeta"><button className="danger resetAuctionButton" disabled={authBusy} onClick={resetAuction}>↻ RESET THIS AUCTION</button></div>}
+          {session && activeRoom && profile?.role === "host" && auctionStarted && !isRoomArchived && <div className="headerMeta"><button className="danger resetAuctionButton" disabled={authBusy} onClick={resetAuction}>↻ RESET THIS AUCTION</button></div>}
         </header>
 
 
@@ -1479,11 +1541,12 @@ function App() {
           </section>
         ) : session && activeRoom ? (
           <section className="authBar auctionRoomBar">
-            <div className="activeRoomIdentity"><small>ACTIVE AUCTION</small><strong>{activeRoom.room_name}</strong><span>{session.user.user_metadata?.display_name || session.user.email || "Guest"} · {profile?.role || "participant"}{profile?.franchise ? " · " + profile.franchise : ""}</span>{session.user.is_anonymous && <span className="pill">GUEST SESSION</span>}</div>
-            <div className="roomInviteActions"><span>JOIN CODE <strong>{activeRoom.join_code}</strong></span><button className="secondary" onClick={copyRoomInvite}>{isLocalDevelopmentHost() ? "Copy join code" : "Copy invite"}</button><button className="secondary" onClick={leaveAuctionRoom}>Leave room</button><button className="secondary" onClick={handleSignOut}>Sign Out</button></div>
+            <div className="activeRoomIdentity"><small>ACTIVE AUCTION</small><strong>{activeRoom.room_name}</strong><span>{session.user.user_metadata?.display_name || session.user.email || "Guest"} · {profile?.role || "participant"}{profile?.franchise ? " · " + profile.franchise : ""}</span>{session.user.is_anonymous && <span className="pill">GUEST SESSION</span>}{isRoomArchived && <span className="archivedRoomBadge">ARCHIVED · READ ONLY</span>}</div>
+              <div className="roomInviteActions"><span>JOIN CODE <strong>{activeRoom.join_code}</strong></span><button className="secondary" onClick={copyRoomInvite}>{isLocalDevelopmentHost() ? "Copy join code" : "Copy invite"}</button>{profile?.role === "host" && !isRoomArchived && <><button className="danger" onClick={archiveAuctionRoom} disabled={roomBusy || authBusy || !roomCanArchive} title={roomCanArchive ? "Archive this finished room and keep its results read-only" : "Finish or end the auction before archiving"}>{roomBusy ? "Archiving…" : "End room & archive"}</button>{!roomCanArchive && <small className="roomArchiveHelp">Finish the auction before archiving.</small>}</>}<button className="secondary" onClick={leaveAuctionRoom}>Leave room</button><button className="secondary" onClick={handleSignOut}>Sign Out</button></div>
             {authMessage && <span className="authMessage">{authMessage}</span>}
           </section>
         ) : null}
+        {session && activeRoom && isRoomArchived && <div className="archivedRoomNotice" role="status"><strong>ROOM ARCHIVED · READ ONLY</strong><span>The Host archived this room. Auction results are preserved; bidding and room changes are disabled.</span></div>}
 
         {session && !activeRoom && <section className="panel roomLobbyPanel">
           <div className="sectionHead"><div><p className="eyebrow">AUCTION ROOMS</p><h1>Create or join an auction</h1><p className="muted">Every room starts with a clean team board. The creator becomes Host; invite up to 10 franchise owners—including guests—and spectators with the room link.</p></div><button className="secondary" disabled={authBusy} onClick={handleSignOut}>Sign Out</button></div>
@@ -1504,7 +1567,7 @@ function App() {
           {authMessage && <p className="authMessage" role="status">{authMessage}</p>}
         </section>}
 
-        {session && activeRoom && profile?.role === "host" && franchiseOwners.some((entry) => entry.role === "owner" && entry.franchise) && <section className="panel hostOwnerTools"><div className="sectionHead"><div><p className="eyebrow">HOST CONTROLS</p><h2>Manage Franchise Owners</h2><p className="muted">Release a team if a member leaves before the auction starts.</p></div></div><div className="hostOwnerToolsList">{franchiseOwners.filter((entry) => entry.role === "owner" && entry.franchise).map((entry) => <div className="hostOwnerToolRow" key={entry.user_id}><strong>{entry.franchise}</strong><span>{entry.owner_name}</span><button className="danger" disabled={authBusy || auctionStarted} onClick={() => removeFranchiseOwner(entry.user_id, entry.franchise)}>Remove Owner</button></div>)}</div></section>}
+        {session && activeRoom && profile?.role === "host" && franchiseOwners.some((entry) => entry.role === "owner" && entry.franchise) && <section className="panel hostOwnerTools"><div className="sectionHead"><div><p className="eyebrow">HOST CONTROLS</p><h2>Manage Franchise Owners</h2><p className="muted">Release a team if a member leaves before the auction starts.</p></div></div><div className="hostOwnerToolsList">{franchiseOwners.filter((entry) => entry.role === "owner" && entry.franchise).map((entry) => <div className="hostOwnerToolRow" key={entry.user_id}><strong>{entry.franchise}</strong><span>{entry.owner_name}</span><button className="danger" disabled={authBusy || auctionStarted || isRoomArchived} onClick={() => removeFranchiseOwner(entry.user_id, entry.franchise)}>Remove Owner</button></div>)}</div></section>}
 
         {session && activeRoom && !auctionStarted && profile && (
           <section className="panel teamSelectionLanding">
@@ -1522,7 +1585,7 @@ function App() {
                 return <article key={team} className={selected ? "selectionTeamCard selected" : "selectionTeamCard"} style={{ "--team-color": TEAM_COLORS[team] }}>
                   <div className="selectionTeamIdentity"><span className="teamBadge selectionLogo">{team}</span><div><h3>{team}</h3><small>{owner ? (selected ? "Your franchise" : "With " + teamOwners.map((entry) => entry.owner_name).join(", ")) : "Available to claim"}</small></div><span className={owner ? "ownerBoardStatus selected" : "ownerBoardStatus"}>{owner ? `${teamOwners.length} OWNER${teamOwners.length === 1 ? "" : "S"}` : "OPEN"}</span></div>
                   <div className="selectionTeamMetrics"><div><small>PURSE LEFT</small><strong>₹{Number(setup.purse).toFixed(2)} Cr</strong></div><div><small>SQUAD SLOTS</small><strong>{setup.squadSlots} / 25</strong></div><div><small>OVERSEAS SLOTS</small><strong>{setup.osSlots} / 8</strong></div></div>
-                  {(available || selected || profile.role !== "host") && <button className={selected ? "secondary" : "primary"} disabled={authBusy || roomBusy} onClick={() => handleClaimTeam(selected ? null : team)}>{selected ? "Release " + team : owner ? "Join " + team + " as Co-owner" : "Select " + team}</button>}
+                  {(available || selected || profile.role !== "host") && <button className={selected ? "secondary" : "primary"} disabled={authBusy || roomBusy || isRoomArchived} onClick={() => handleClaimTeam(selected ? null : team)}>{selected ? "Release " + team : owner ? "Join " + team + " as Co-owner" : "Select " + team}</button>}
                   {profile.role === "host" && owner && owner.role !== "host" && <button className="danger ownerRemoveButton" disabled={authBusy} onClick={() => removeFranchiseOwner(owner.user_id, team)}>Remove Owner</button>}
                 </article>;
               })}
@@ -1530,9 +1593,9 @@ function App() {
             <div className="selectionLobbyFooter">
               <p>{profile.role === "host" ? (profile.franchise ? "You can participate as your selected franchise, or switch to spectating by leaving your team unclaimed." : "You are the Host and can spectate, or claim an available franchise to bid.") : (profile.franchise ? "Your franchise is selected. Waiting for the Host to start the auction." : "Choose an available franchise to join the auction as an owner.")}</p>
                 {profile.role === "host" && <div className="lobbyHostActions">
-                  <label className="timerSettingLabel">Bid timer (5–60 sec)<input type="number" min={MIN_BID_TIMER_SECONDS} max={MAX_BID_TIMER_SECONDS} step="1" value={timerDraft} onChange={(event) => setTimerDraft(event.target.value)} /></label>
-                  <button className="secondary" disabled={authBusy || Number(timerDraft) === Number(bidTimer.durationSeconds)} onClick={applyAuctionTimer}>Apply timer</button>
-                  <button className="primary startAuctionButton" disabled={authBusy || roomBusy || !roomReady || !franchiseOwners.some((entry) => entry.franchise)} onClick={startAuction}>▶ Start Auction</button>
+                  <label className="timerSettingLabel">Bid timer (5–60 sec)<input type="number" min={MIN_BID_TIMER_SECONDS} max={MAX_BID_TIMER_SECONDS} step="1" value={timerDraft} onChange={(event) => setTimerDraft(event.target.value)} disabled={isRoomArchived} /></label>
+                  <button className="secondary" disabled={authBusy || isRoomArchived || Number(timerDraft) === Number(bidTimer.durationSeconds)} onClick={applyAuctionTimer}>Apply timer</button>
+                  <button className="primary startAuctionButton" disabled={authBusy || roomBusy || isRoomArchived || !roomReady || !franchiseOwners.some((entry) => entry.franchise)} onClick={startAuction}>▶ Start Auction</button>
                 </div>}
             </div>
           </section>
@@ -1540,7 +1603,7 @@ function App() {
 
         {session && activeRoom && auctionStarted && profile && !profile.franchise && profile.role !== "host" && (
           <section className="panel lateTeamJoin"><div className="sectionHead"><div><p className="eyebrow">JOIN THE LIVE AUCTION</p><h2>Pick a franchise to bid with</h2><p className="muted">Join an open team or become a co-owner. Co-owners share the same purse, squad and bids.</p></div><span className="pill">LIVE TEAM PICK</span></div>
-            <div className="lateTeamGrid">{TEAMS.map((team) => { const people = franchiseOwners.filter((entry) => entry.franchise === team); const setup = teamSetup[team] || INITIAL_TEAM_SETUP[team]; return <article key={team} style={{ "--team-color": TEAM_COLORS[team] }}><span className="teamBadge">{team}</span><div><strong>{team}</strong><small>{people.length ? `Co-own with ${people.map((person) => person.owner_name).join(", ")}` : "Open franchise"}</small><small>₹{Number(setup.purse).toFixed(2)} Cr · {setup.squadSlots} squad slots</small></div><button className={people.length ? "secondary" : "primary"} disabled={authBusy || roomBusy} onClick={() => handleClaimTeam(team)}>{people.length ? "Join team" : "Choose team"}</button></article>; })}</div>
+            <div className="lateTeamGrid">{TEAMS.map((team) => { const people = franchiseOwners.filter((entry) => entry.franchise === team); const setup = teamSetup[team] || INITIAL_TEAM_SETUP[team]; return <article key={team} style={{ "--team-color": TEAM_COLORS[team] }}><span className="teamBadge">{team}</span><div><strong>{team}</strong><small>{people.length ? `Co-own with ${people.map((person) => person.owner_name).join(", ")}` : "Open franchise"}</small><small>₹{Number(setup.purse).toFixed(2)} Cr · {setup.squadSlots} squad slots</small></div><button className={people.length ? "secondary" : "primary"} disabled={authBusy || roomBusy || isRoomArchived} onClick={() => handleClaimTeam(team)}>{people.length ? "Join team" : "Choose team"}</button></article>; })}</div>
             {authMessage && <p className="authMessage" role="status">{authMessage}</p>}
           </section>
         )}
@@ -1599,8 +1662,8 @@ function App() {
               {hostAnnouncement && <aside className="hostAnnouncementBanner" role="status"><span>HOST ANNOUNCEMENT</span><p>{hostAnnouncement}</p></aside>}
               {profile.role === "host" && <section className="hostAnnouncementComposer">
                 <label htmlFor="host-announcement">Broadcast to everyone</label>
-                <textarea id="host-announcement" maxLength={240} rows={2} value={announcementDraft} onChange={(event) => setAnnouncementDraft(event.target.value)} placeholder="Share a quick update with all auction participants…" />
-                <div><small>{announcementDraft.length}/240 characters</small><button className="primary" onClick={publishHostAnnouncement} disabled={!announcementDraft.trim() || announcementDraft.trim() === hostAnnouncement}>Publish announcement</button>{hostAnnouncement && <button className="secondary" onClick={clearHostAnnouncement}>Clear</button>}</div>
+                <textarea id="host-announcement" maxLength={240} rows={2} value={announcementDraft} onChange={(event) => setAnnouncementDraft(event.target.value)} placeholder="Share a quick update with all auction participants…" disabled={isRoomArchived} />
+                <div><small>{announcementDraft.length}/240 characters</small><button className="primary" onClick={publishHostAnnouncement} disabled={isRoomArchived || !announcementDraft.trim() || announcementDraft.trim() === hostAnnouncement}>Publish announcement</button>{hostAnnouncement && <button className="secondary" onClick={clearHostAnnouncement} disabled={isRoomArchived}>Clear</button>}</div>
               </section>}
               <div className="micAnnouncerControls">
                 <div className={micAnnouncerEnabled ? "micSignal micSignalLive" : "micSignal"} aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
@@ -1621,17 +1684,17 @@ function App() {
                 {profile.role === "host" && <div className="timerHostControls">
                   <div className="timerControlHeading"><div><strong>Host controls</strong><small>Set the time allowed for every bid</small></div><span className="timerDurationBadge">{bidTimer.durationSeconds}s rounds</span></div>
                   <div className="timerControlActions">
-                    <label className="timerSettingLabel">Seconds per bid<input type="number" min={MIN_BID_TIMER_SECONDS} max={MAX_BID_TIMER_SECONDS} step="1" value={timerDraft} onChange={(event) => setTimerDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") applyAuctionTimer(); }} /></label>
-                    <button className="primary applyTimerButton" onClick={applyAuctionTimer} disabled={authBusy || Number(timerDraft) === Number(bidTimer.durationSeconds)}>{authBusy ? "Applying…" : "Apply timer"}</button>
-                    <button className={bidTimer.paused ? "primary" : "secondary"} onClick={toggleAuctionPause} disabled={!auctionStarted || (!bidTimer.running && !bidTimer.paused)}>{bidTimer.paused ? "▶ Resume" : "Ⅱ Pause"}</button>
-                    <details className="moreHostActions"><summary>More actions <span>⌄</span></summary><div><button className="danger" onClick={endAuctionEarly}>End auction now</button><button className="secondary" onClick={skipCurrentPlayer} disabled={Boolean(lotResult)}>Skip this player</button><button className="secondary" onClick={skipCurrentSet} disabled={Boolean(lotResult)}>Skip this set</button><button className="danger" onClick={resetAuction}>Reset this auction</button></div></details>
+                    <label className="timerSettingLabel">Seconds per bid<input type="number" min={MIN_BID_TIMER_SECONDS} max={MAX_BID_TIMER_SECONDS} step="1" value={timerDraft} onChange={(event) => setTimerDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") applyAuctionTimer(); }} disabled={isRoomArchived} /></label>
+                    <button className="primary applyTimerButton" onClick={applyAuctionTimer} disabled={isRoomArchived || authBusy || Number(timerDraft) === Number(bidTimer.durationSeconds)}>{authBusy ? "Applying…" : "Apply timer"}</button>
+                    <button className={bidTimer.paused ? "primary" : "secondary"} onClick={toggleAuctionPause} disabled={isRoomArchived || !auctionStarted || (!bidTimer.running && !bidTimer.paused)}>{bidTimer.paused ? "▶ Resume" : "Ⅱ Pause"}</button>
+                    <details className="moreHostActions"><summary>More actions <span>⌄</span></summary><div><button className="danger" onClick={endAuctionEarly} disabled={isRoomArchived}>End auction now</button><button className="secondary" onClick={skipCurrentPlayer} disabled={isRoomArchived || Boolean(lotResult)}>Skip this player</button><button className="secondary" onClick={skipCurrentSet} disabled={isRoomArchived || Boolean(lotResult)}>Skip this set</button><button className="danger" onClick={resetAuction} disabled={isRoomArchived}>Reset this auction</button></div></details>
                   </div>
                 </div>}
                 <p className="timerHelperText">Every valid bid resets the countdown to {bidTimer.durationSeconds} seconds. {profile.role === "host" ? "Timer changes apply to everyone in this room." : "The host controls the timer."}</p>
               </section>
               <div className="bidBox"><div className="bidLabel">{bidTeam ? "CURRENT BID" : "BASE PRICE / OPENING BID"}</div><div className="amount">{formatBid(currentBid)}</div>{bidTeam ? <><div className="bidBy">Leading franchise</div><div className="bidTeamSelect" style={{ "--team-color": TEAM_COLORS[bidTeam] }}><span className="teamBadge">{bidTeam}</span><span className="leadingFranchise">{bidTeam}</span></div></> : <div className="bidBy">No bids yet</div>}</div>
               {lotResult && <div className={lotResult.status === "SOLD" ? "lotResultBanner lotSold" : "lotResultBanner lotUnsold"}><strong>{lotResult.status === "SOLD" ? "SOLD!" : "UNSOLD"}</strong><span>{lotResult.playerName}{lotResult.status === "SOLD" ? " — " + lotResult.team + " wins at " + formatBid(lotResult.amountLakh) : " — no bids received"}</span><small>Next player in 3 seconds…</small></div>}
-              <div className="auctionButtons">{Boolean(profile.franchise) && <button className="primary bidButton" onClick={handleNextBid} disabled={!roomReady || bidSubmitting || !canTeamBid(profile.franchise) || !bidTimer.running || Boolean(lotResult)}>＋ Place Bid · {profile.franchise}</button>}<button className="secondary" onClick={() => setShowSetQueue((previous) => !previous)}>{showSetQueue ? "Hide" : "Show"} Remaining Players in Set {currentPlayer.set_code} · {currentSetPlayersRemaining.length}</button></div>
+              <div className="auctionButtons">{Boolean(profile.franchise) && <button className="primary bidButton" onClick={handleNextBid} disabled={isRoomArchived || !roomReady || bidSubmitting || !canTeamBid(profile.franchise) || !bidTimer.running || Boolean(lotResult)}>＋ Place Bid · {profile.franchise}</button>}<button className="secondary" onClick={() => setShowSetQueue((previous) => !previous)}>{showSetQueue ? "Hide" : "Show"} Remaining Players in Set {currentPlayer.set_code} · {currentSetPlayersRemaining.length}</button></div>
               {bidNotice && <p className="bidAvailabilityMessage" role="status">{bidNotice}</p>}
               {showSetQueue && <section className="unsoldPlayersPanel setQueuePanel"><h3>Yet to Come · Set {currentPlayer.set_code}</h3>{currentSetPlayersRemaining.length === 0 ? <p className="unsoldEmpty">No more players remain in this set.</p> : <div className="unsoldPlayersList">{currentSetPlayersRemaining.map((player) => <div className="unsoldPlayerRow" key={player.id}><PlayerPortrait player={player} compact /><div className="playerListInfo"><strong>{player.player_name}</strong><small>{player.country || "Country unavailable"} · {player.specialization || "Player"} · Base price {formatBid(player.reserve_price_lakh)}</small></div><span>UP NEXT</span></div>)}</div>}</section>}
               <div className="auctionFootnote">{syncMessage}</div>
@@ -1689,19 +1752,19 @@ function App() {
                       const checked = unsoldSelectionIds.includes(id);
                       return <label className="unsoldPlayerRow unsoldSelectRow" key={id}>
                         <PlayerPortrait player={player} compact /><div className="playerListInfo"><strong>{player.playerName}</strong><small>{player.country || "Country unavailable"} · Base price {formatBid(player.reservePriceLakh)}</small></div>
-                        <input type="checkbox" checked={checked} disabled={!checked && unsoldSelectionIds.length >= 10 || unsoldSelectionBusy} onChange={(event) => setUnsoldSelectionIds((previous) => event.target.checked ? [...previous, id] : previous.filter((item) => item !== id))}/>
+                        <input type="checkbox" checked={checked} disabled={isRoomArchived || (!checked && unsoldSelectionIds.length >= 10) || unsoldSelectionBusy} onChange={(event) => setUnsoldSelectionIds((previous) => event.target.checked ? [...previous, id] : previous.filter((item) => item !== id))}/>
                       </label>;
                     })}
                   </div>
                   <p className="muted">{unsoldSelectionIds.length}/10 selected. You may leave the selection empty to skip this round.</p>
-                  <button className="primary" disabled={unsoldSelectionBusy} onClick={submitUnsoldSelection}>{unsoldSelectionBusy ? "Submitting…" : "Submit " + unsoldSelectionIds.length + " Selections"}</button>
+                  <button className="primary" disabled={isRoomArchived || unsoldSelectionBusy} onClick={submitUnsoldSelection}>{unsoldSelectionBusy ? "Submitting…" : "Submit " + unsoldSelectionIds.length + " Selections"}</button>
                 </div>
               )}
               {profile?.role === "host" && (
                 <div className="unsoldHostSelection">
                   <h3>Franchise submissions · {unsoldSelections.length}</h3>
                   {unsoldSelections.length ? <div className="unsoldPlayersList">{unsoldSelections.map((entry) => <div className="unsoldPlayerRow" key={entry.franchise}><div><strong>{entry.franchise}</strong><small>{Array.isArray(entry.selected_player_ids) ? entry.selected_player_ids.length : 0} players submitted</small></div><span>SUBMITTED</span></div>)}</div> : <p className="unsoldEmpty">No submissions yet. Owners may submit their selections or opt out.</p>}
-                  <button className="primary" disabled={unsoldSelectionBusy} onClick={startUnsoldAuctionRound}>▶ Start Unsold Auction</button>
+                  <button className="primary" disabled={isRoomArchived || unsoldSelectionBusy} onClick={startUnsoldAuctionRound}>▶ Start Unsold Auction</button>
                 </div>
               )}
               {unsoldSelectionMessage && <p className="auctionFootnote">{unsoldSelectionMessage}</p>}
@@ -1751,9 +1814,9 @@ function App() {
                         <span className={isConfigured ? "teamStatus teamStatusReady" : "teamStatus"}>{isConfigured ? "READY" : "SETUP"}</span>
                       </div>
                       <div className="teamMetrics">
-                        <div className="teamMetric purseMetric"><span>PURSE REMAINING</span>{profile.role === "host" ? <input className="teamSetupInput" type="number" min="0" step="0.01" aria-label={`${team} purse remaining in crore`} value={teamSetup[team].purse} onChange={(event) => updateTeamField(team, "purse", event.target.value)} /> : <strong>{teamSetup[team].purse === "" ? "—" : `₹${Number(teamSetup[team].purse).toFixed(2)}`}<small>{teamSetup[team].purse === "" ? "" : "Cr"}</small></strong>}</div>
-                        <div className="teamMetric"><span>{profile.role === "host" ? "SQUAD SLOTS OPEN" : "SQUAD USED"}</span>{profile.role === "host" ? <input className="teamSetupInput" type="number" min="0" max="25" step="1" aria-label={`${team} squad slots open`} value={teamSetup[team].squadSlots} onChange={(event) => updateTeamField(team, "squadSlots", event.target.value)} /> : <strong>{squadUsed}<small>/ 25</small></strong>}</div>
-                        <div className="teamMetric"><span>{profile.role === "host" ? "OVERSEAS SLOTS OPEN" : "OVERSEAS USED"}</span>{profile.role === "host" ? <input className="teamSetupInput" type="number" min="0" max="8" step="1" aria-label={`${team} overseas slots open`} value={teamSetup[team].osSlots} onChange={(event) => updateTeamField(team, "osSlots", event.target.value)} /> : <strong>{overseasUsed}<small>/ 8</small></strong>}</div>
+                        <div className="teamMetric purseMetric"><span>PURSE REMAINING</span>{profile.role === "host" ? <input className="teamSetupInput" type="number" min="0" step="0.01" aria-label={`${team} purse remaining in crore`} value={teamSetup[team].purse} onChange={(event) => updateTeamField(team, "purse", event.target.value)} disabled={isRoomArchived} /> : <strong>{teamSetup[team].purse === "" ? "—" : `₹${Number(teamSetup[team].purse).toFixed(2)}`}<small>{teamSetup[team].purse === "" ? "" : "Cr"}</small></strong>}</div>
+                        <div className="teamMetric"><span>{profile.role === "host" ? "SQUAD SLOTS OPEN" : "SQUAD USED"}</span>{profile.role === "host" ? <input className="teamSetupInput" type="number" min="0" max="25" step="1" aria-label={`${team} squad slots open`} value={teamSetup[team].squadSlots} onChange={(event) => updateTeamField(team, "squadSlots", event.target.value)} disabled={isRoomArchived} /> : <strong>{squadUsed}<small>/ 25</small></strong>}</div>
+                        <div className="teamMetric"><span>{profile.role === "host" ? "OVERSEAS SLOTS OPEN" : "OVERSEAS USED"}</span>{profile.role === "host" ? <input className="teamSetupInput" type="number" min="0" max="8" step="1" aria-label={`${team} overseas slots open`} value={teamSetup[team].osSlots} onChange={(event) => updateTeamField(team, "osSlots", event.target.value)} disabled={isRoomArchived} /> : <strong>{overseasUsed}<small>/ 8</small></strong>}</div>
                       </div>
                       {(() => {
                         const initialSquad = getInitialTeamSquad(team);

@@ -599,6 +599,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .roomInviteActions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 .roomInviteActions>span{display:flex;align-items:center;gap:8px;margin-right:5px}
 .roomInviteActions>span strong{color:#f5c400;font-size:13px;letter-spacing:1.5px}
+.roomArchiveHelp{flex-basis:100%;color:#e2bf63;font-size:11px;text-align:right}
+.archivedRoomBadge{width:max-content;padding:6px 9px;border:1px solid #6b7891;border-radius:999px;background:#1a2536;color:#d4deed!important;font-size:9px!important;font-weight:900;letter-spacing:1px}
+.archivedRoomNotice{display:flex;align-items:center;gap:12px;margin:12px 0;padding:13px 16px;border:1px solid #596a84;border-radius:12px;background:#121d2e;color:#cbd7e8}
+.archivedRoomNotice strong{color:#f4c84a;font-size:11px;letter-spacing:1px;white-space:nowrap}
+.archivedRoomNotice span{font-size:12px;line-height:1.5}
 .auctionRoomBar .claimFranchise{width:100%;padding-top:12px;border-top:1px solid #293b55}
 .auctionRoomBar .claimFranchise label{min-width:min(100%,240px)}
 .roomLobbyPanel{max-width:1000px;margin:26px auto}
