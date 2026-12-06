@@ -11,6 +11,21 @@ const DEFAULT_BID_TIMER_SECONDS = 10;
 const MIN_BID_TIMER_SECONDS = 5;
 const MAX_BID_TIMER_SECONDS = 60;
 const PLAYER_DIRECTORY_PAGE_SIZE = 30;
+function canSettleBid({ team, player, amountLakh, teamSetup, purchases }) {
+  if (!TEAMS.includes(team) || !player || !Number.isFinite(Number(amountLakh))) return false;
+  const setup = teamSetup?.[team];
+  if (!setup || ![setup.purse, setup.squadSlots, setup.osSlots].every((value) => value !== "" && Number.isFinite(Number(value)))) return false;
+  const purse = Number(setup.purse);
+  const squadSlots = Number(setup.squadSlots);
+  const overseasSlots = Number(setup.osSlots);
+  if (purse < Number(amountLakh) / 100 || squadSlots < 0 || squadSlots > MAX_SQUAD_SIZE || overseasSlots < 0 || overseasSlots > MAX_OVERSEAS_SLOTS) return false;
+  const teamPurchases = purchases.filter((purchase) => purchase.team === team);
+  const squadUsed = MAX_SQUAD_SIZE - squadSlots + teamPurchases.length;
+  const isOverseas = !String(player.country || "").toLowerCase().includes("india");
+  const overseasUsed = MAX_OVERSEAS_SLOTS - overseasSlots
+    + teamPurchases.filter((purchase) => !String(purchase.country || "").toLowerCase().includes("india")).length;
+  return squadUsed < MAX_SQUAD_SIZE && (!isOverseas || overseasUsed < MAX_OVERSEAS_SLOTS);
+}
 function getErrorMessage(error) {
   if (error instanceof Error) return error.message;
   if (error && typeof error === "object" && typeof error.message === "string") return error.message;
@@ -133,7 +148,7 @@ function PlayerPortrait({ player, compact = false }) {
       setImageUrl(suppliedImageUrl);
       return () => { active = false; };
     }
-    const cacheKey = playerName.toLocaleLowerCase();
+    const cacheKey = `${playerName.toLocaleLowerCase()}:${compact ? "160" : "500"}`;
     if (playerPhotoCache.has(cacheKey)) {
       setImageUrl(playerPhotoCache.get(cacheKey) || "");
       setImageFailed(false);
@@ -181,6 +196,13 @@ const NEW_ROOM_TEAM_SETUP = {
   ...INITIAL_TEAM_SETUP,
   LSG: { purse: "46.45", squadSlots: "9", osSlots: "3" }
 };
+
+function normalizeTeamSetup(value) {
+  return Object.fromEntries(TEAMS.map((team) => [team, {
+    ...INITIAL_TEAM_SETUP[team],
+    ...(value?.[team] && typeof value[team] === "object" ? value[team] : {})
+  }]));
+}
 
 const DEFAULT_LSG_STARTING_SQUAD = [
   { team: "LSG", playerName: "Mitch Marsh", amountLakh: 340, country: "Australia" },
@@ -281,6 +303,14 @@ function App() {
   const announcedBidRef = useRef("");
   const lastTickSecondRef = useRef(null);
   const lastResolvedSoundRef = useRef(null);
+
+  function resetAuctionAnnouncements() {
+    announcedPlayerRef.current = null;
+    announcedResultRef.current = null;
+    announcedBidRef.current = "";
+    lastResolvedSoundRef.current = null;
+    lastTickSecondRef.current = null;
+  }
 
   function playAuctionTone(frequency, duration = 0.09, type = "square", volume = 0.045) {
     try {
@@ -387,6 +417,7 @@ function App() {
   }
 
   function activateRoom(room) {
+    resetAuctionAnnouncements();
     lastSyncedJson.current = "";
     ownerBidRequestCount.current = 0;
     ownerBidRequestHandled.current = 0;
@@ -742,7 +773,7 @@ function App() {
         bidTeam: state.bidTeam,
         lotResult: state.lotResult || null
       };
-      if (state.teamSetup) setTeamSetup(state.teamSetup);
+      if (state.teamSetup) setTeamSetup(normalizeTeamSetup(state.teamSetup));
       if (typeof state.hasStartingLsgSquad === "boolean") {
         setHasStartingLsgSquad(state.hasStartingLsgSquad);
         setStartingSquad(state.hasStartingLsgSquad && Array.isArray(state.startingSquad) ? state.startingSquad : []);
@@ -846,7 +877,7 @@ function App() {
             if (refreshError) throw refreshError;
             if (!room?.state) throw new Error("The shared auction state was empty.");
             const fresh = room.state;
-            if (fresh.teamSetup) setTeamSetup(fresh.teamSetup);
+            if (fresh.teamSetup) setTeamSetup(normalizeTeamSetup(fresh.teamSetup));
             if (Number.isInteger(fresh.currentPlayerIndex)) setCurrentPlayerIndex(fresh.currentPlayerIndex);
             if (Number.isFinite(fresh.currentBid)) setCurrentBid(fresh.currentBid);
             if (typeof fresh.bidTeam === "string") setBidTeam(fresh.bidTeam);
@@ -1038,8 +1069,8 @@ function App() {
   }, [micAnnouncerEnabled, lotResult]);
 
   useEffect(() => {
-    if (unsoldAuctionComplete) setActiveTab("teams");
-  }, [unsoldAuctionComplete]);
+    if (unsoldAuctionComplete && finalUnsoldAuctionPlayers.length > 0) setActiveTab("teams");
+  }, [unsoldAuctionComplete, finalUnsoldAuctionPlayers.length]);
 
   const currentSetPlayersRemaining = currentPlayer ? auctionPlayers.slice(currentPlayerIndex + 1).filter((player) => player.set_code === currentPlayer.set_code) : [];
 
@@ -1075,6 +1106,7 @@ function App() {
       : "Start a new auction? This clears all purchases, unsold players, bids and auction progress, and restores the original purse and slot values for every team. Team ownership selections will be kept.";
     const confirmed = window.confirm(resetMessage);
     if (!confirmed) return;
+    resetAuctionAnnouncements();
     setAuthBusy(true);
     const { error: resetError } = await supabase.rpc("reset_auction_room_for_room", { p_room_id: activeRoom.room_id });
     setAuthBusy(false);
@@ -1134,6 +1166,7 @@ function App() {
 
   function startAuction() {
     if (profile?.role !== "host" || isRoomArchived || auctionStarted || !players.length) return;
+    resetAuctionAnnouncements();
     const grouped = [];
     for (const player of players) {
       const last = grouped[grouped.length - 1];
@@ -1203,6 +1236,7 @@ function App() {
     }
     const finalList = Array.isArray(data) ? data : [];
     if (!finalList.length && !window.confirm("No franchise selected any players. Start the unsold auction round with an empty player list?")) return;
+    resetAuctionAnnouncements();
     setFinalUnsoldAuctionPlayers(finalList);
     setPlayerOrderIds(finalList.map((entry) => entry.playerId));
     setCurrentPlayerIndex(0);
@@ -1257,7 +1291,7 @@ function App() {
 
     if (currentPlayer && !currentLotAlreadySettled) {
       const openingBid = getOpeningBid(currentPlayer.reserve_price_lakh);
-      if (bidTeam && currentBid >= openingBid) {
+      if (bidTeam && currentBid >= openingBid && canSettleBid({ team: bidTeam, player: currentPlayer, amountLakh: currentBid, teamSetup, purchases })) {
         const teamSetupForBid = teamSetup[bidTeam];
         const remainingPurse = Number(teamSetupForBid?.purse);
         const costCr = currentBid / 100;
@@ -1337,7 +1371,8 @@ function App() {
     if (profile?.role !== "host" || isRoomArchived || !auctionStarted || timerRemaining > 0 || resolvedPlayerIndex.current === currentPlayerIndex || !currentPlayer) return;
     resolvedPlayerIndex.current = currentPlayerIndex;
     const openingBid = getOpeningBid(currentPlayer.reserve_price_lakh);
-    const hasBid = Boolean(bidTeam) && currentBid >= openingBid;
+    const hasBid = Boolean(bidTeam) && currentBid >= openingBid
+      && canSettleBid({ team: bidTeam, player: currentPlayer, amountLakh: currentBid, teamSetup, purchases });
     if (hasBid) {
       const team = bidTeam;
       const setup = teamSetup[team];
@@ -1843,7 +1878,7 @@ function App() {
                       const id = String(player.playerId);
                       const checked = unsoldSelectionIds.includes(id);
                       return <label className="unsoldPlayerRow unsoldSelectRow" key={id}>
-                        <PlayerPortrait player={player} compact /><div className="playerListInfo"><strong>{player.playerName}</strong><small>{player.country || "Country unavailable"} · Base price {formatBid(player.reservePriceLakh)}</small></div>
+                        <PlayerPortrait player={players.find((record) => String(record.id) === id) || player} compact /><div className="playerListInfo"><strong>{player.playerName}</strong><small>{player.country || "Country unavailable"} · Base price {formatBid(player.reservePriceLakh)}</small></div>
                         <input type="checkbox" checked={checked} disabled={isRoomArchived || (!checked && unsoldSelectionIds.length >= 10) || unsoldSelectionBusy} onChange={(event) => setUnsoldSelectionIds((previous) => event.target.checked ? [...previous, id] : previous.filter((item) => item !== id))}/>
                       </label>;
                     })}
@@ -1865,7 +1900,7 @@ function App() {
         )}
         {session && activeRoom && auctionStarted && activeTab === "unsold" && auctionComplete && unsoldAuctionStarted && (
           <main><section className="panel"><div className="sectionHead"><div><p className="eyebrow">FINAL UNSOLD AUCTION LIST</p><h1>Unsold Auction Players</h1><p className="muted">Host created list with duplicate player IDs removed.</p></div><div className="pill">{finalUnsoldAuctionPlayers.length} PLAYERS</div></div>
-          {finalUnsoldAuctionPlayers.length ? <div className="unsoldPlayersList">{finalUnsoldAuctionPlayers.map((player) => <div className="unsoldPlayerRow" key={player.playerId}><PlayerPortrait player={player} compact /><div className="playerListInfo"><strong>{player.playerName}</strong><small>{player.country || "Country unavailable"} · Base price {formatBid(player.reservePriceLakh)}</small></div><span>READY</span></div>)}</div> : <p className="unsoldEmpty">No players were selected for this round.</p>}
+          {finalUnsoldAuctionPlayers.length ? <div className="unsoldPlayersList">{finalUnsoldAuctionPlayers.map((player) => <div className="unsoldPlayerRow" key={player.playerId}><PlayerPortrait player={players.find((record) => String(record.id) === String(player.playerId)) || player} compact /><div className="playerListInfo"><strong>{player.playerName}</strong><small>{player.country || "Country unavailable"} · Base price {formatBid(player.reservePriceLakh)}</small></div><span>READY</span></div>)}</div> : <p className="unsoldEmpty">No players were selected for this round.</p>}
           </section></main>
         )}
         {session && activeRoom && auctionStarted && activeTab === "unsold" && !(auctionComplete && unsoldAuctionStarted) && (
@@ -1875,7 +1910,7 @@ function App() {
               <section className="unsoldPlayersPanel">
                 {unsoldPlayers.length === 0
                   ? <p className="unsoldEmpty">No unsold players yet. They will appear here automatically when a player’s timer expires without a bid.</p>
-                  : <div className="unsoldPlayersList">{unsoldPlayers.map((player, index) => <div className="unsoldPlayerRow" key={player.playerId || index}><PlayerPortrait player={player} compact /><div className="playerListInfo"><strong>{player.playerName}</strong><small>{player.country || "Country unavailable"} · Base price {formatBid(player.reservePriceLakh)}</small></div><span>UNSOLD</span></div>)}</div>}
+                  : <div className="unsoldPlayersList">{unsoldPlayers.map((player, index) => <div className="unsoldPlayerRow" key={player.playerId || index}><PlayerPortrait player={players.find((record) => String(record.id) === String(player.playerId)) || player} compact /><div className="playerListInfo"><strong>{player.playerName}</strong><small>{player.country || "Country unavailable"} · Base price {formatBid(player.reservePriceLakh)}</small></div><span>UNSOLD</span></div>)}</div>}
               </section>
             </section>
           </main>
@@ -1936,7 +1971,12 @@ function App() {
                               ? <div className="emptyPurchases"><span className="emptyPurchaseIcon">＋</span><p>Squad not added yet</p><small>Squad players and auction buys will appear here</small></div>
                               : combinedSquad.map((player, index) => {
                                 const isIndian = String(player.country || "").toLowerCase().includes("india");
+                                const normalizedName = String(player.playerName || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+                                const playerRecord = players.find((record) => player.playerId && String(record.id) === String(player.playerId))
+                                  || players.find((record) => String(record.player_name || "").toLowerCase().replace(/[^a-z0-9]/g, "") === normalizedName)
+                                  || player;
                                 return <div className="teamPurchaseRow" key={player.playerId || player.playerName + "-" + index}>
+                                  <PlayerPortrait player={playerRecord} compact />
                                   <div className="purchasePlayerInfo">
                                     <strong>{player.playerName}</strong>
                                     <span className={isIndian ? "playerNationality indian" : "playerNationality overseas"}>{isIndian ? "INDIAN" : "OVERSEAS"}</span>
