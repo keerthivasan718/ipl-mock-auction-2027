@@ -258,6 +258,7 @@ function App() {
   const [teamSearch, setTeamSearch] = useState("");
   const [teamSort, setTeamSort] = useState("default");
   const [myTeamOnly, setMyTeamOnly] = useState(false);
+  const [teamViewMode, setTeamViewMode] = useState(() => localStorage.getItem("ipl-team-view") === "compact" ? "compact" : "cards");
   const [playerSearch, setPlayerSearch] = useState("");
   const [playerStatusFilter, setPlayerStatusFilter] = useState("all");
   const [playerSetFilter, setPlayerSetFilter] = useState("");
@@ -1016,6 +1017,18 @@ function App() {
     if (teamSort === "overseas-high") filtered.sort((a, b) => overseasUsed(b) - overseasUsed(a));
     return filtered;
   }, [teamSearch, teamSort, myTeamOnly, profile?.franchise, teamSetup, purchases]);
+  const teamOverviewSummary = useMemo(() => TEAMS.reduce((summary, team) => {
+    const setup = teamSetup[team] || INITIAL_TEAM_SETUP[team];
+    const teamPurchases = purchases.filter((purchase) => purchase.team === team);
+    const squadUsed = MAX_SQUAD_SIZE - Number(setup.squadSlots || 0) + teamPurchases.length;
+    const overseasUsed = MAX_OVERSEAS_SLOTS - Number(setup.osSlots || 0)
+      + teamPurchases.filter((purchase) => !String(purchase.country || "").toLowerCase().includes("india")).length;
+    summary.remainingPurse += Math.max(0, Number(setup.purse) || 0);
+    summary.openSquadSlots += Math.max(0, MAX_SQUAD_SIZE - squadUsed);
+    summary.openOverseasSlots += Math.max(0, MAX_OVERSEAS_SLOTS - overseasUsed);
+    summary.fullTeams += squadUsed >= MAX_SQUAD_SIZE ? 1 : 0;
+    return summary;
+  }, { remainingPurse: 0, openSquadSlots: 0, openOverseasSlots: 0, fullTeams: 0 }), [teamSetup, purchases]);
   const speechVoiceAvailable = typeof window !== "undefined" && "speechSynthesis" in window && typeof window.SpeechSynthesisUtterance !== "undefined";
   const auctionComplete = auctionStarted && currentPlayerIndex >= auctionPlayers.length;
   const unsoldAuctionComplete = unsoldAuctionStarted && auctionComplete;
@@ -1546,6 +1559,12 @@ function App() {
     setAnnouncementDraft("");
   }
 
+  function changeTeamView(mode) {
+    if (mode !== "cards" && mode !== "compact") return;
+    localStorage.setItem("ipl-team-view", mode);
+    setTeamViewMode(mode);
+  }
+
   function exportAuctionReport() {
     const rows = [
       ["Type", "Player", "Franchise", "Amount (Lakh)", "Timestamp"],
@@ -1897,30 +1916,49 @@ function App() {
           <main>
             <section className="panel">
               <div className="sectionHead"><div><p className="eyebrow">FRANCHISE DASHBOARD</p><h1>Team Overview</h1><p className="muted">Purse and roster usage for all ten franchises. Purse and open slots update automatically after each sale. Maximum squad size: 25, including up to 8 overseas players.</p></div><div className="dashboardActions"><div className="pill">10 FRANCHISES</div><button className="secondary" onClick={exportAuctionReport} disabled={!bidHistory.length && !purchases.length && !startingSquad.length && !unsoldPlayers.length}>⇩ Export CSV</button></div></div>
+              <div className="teamSummaryGrid" aria-label="Combined franchise summary">
+                <article className="teamSummaryCard"><span>COMBINED PURSE LEFT</span><strong>₹{teamOverviewSummary.remainingPurse.toFixed(2)} Cr</strong><small>Across all 10 franchises</small></article>
+                <article className="teamSummaryCard"><span>SQUAD SPACES OPEN</span><strong>{teamOverviewSummary.openSquadSlots}</strong><small>{teamOverviewSummary.fullTeams} teams at capacity</small></article>
+                <article className="teamSummaryCard"><span>OVERSEAS SPACES OPEN</span><strong>{teamOverviewSummary.openOverseasSlots} <small>/ 80</small></strong><small>Maximum 8 per franchise</small></article>
+                <article className="teamSummaryCard"><span>AUCTION BUYS</span><strong>{purchases.length}</strong><small>Players sold in this auction</small></article>
+              </div>
               <div className="teamToolbar">
                 <label className="teamSearchField">Find franchise<input type="search" value={teamSearch} onChange={(event) => setTeamSearch(event.target.value)} placeholder="Search CSK, RCB, MI…" /></label>
                 <label className="teamSortField">Rank by<select value={teamSort} onChange={(event) => setTeamSort(event.target.value)}><option value="default">Default order</option><option value="purse-high">Highest purse</option><option value="purse-low">Lowest purse</option><option value="squad-high">Most squad used</option><option value="overseas-high">Most overseas used</option></select></label>
                 <button type="button" className={myTeamOnly ? "secondary teamMineFilter active" : "secondary teamMineFilter"} onClick={() => setMyTeamOnly((value) => !value)} disabled={!profile.franchise} aria-pressed={myTeamOnly}>★ My franchise</button>
                 <span className="pill teamResultCount">{visibleTeams.length} / 10 TEAMS</span>
+                <div className="teamViewToggle" role="group" aria-label="Team layout">
+                  <button type="button" className={teamViewMode === "cards" ? "active" : ""} aria-pressed={teamViewMode === "cards"} onClick={() => changeTeamView("cards")}>▦ Cards</button>
+                  <button type="button" className={teamViewMode === "compact" ? "active" : ""} aria-pressed={teamViewMode === "compact"} onClick={() => changeTeamView("compact")}>☷ Compact</button>
+                </div>
               </div>
               {visibleTeams.length === 0 && <div className="directoryEmpty teamEmpty"><strong>No franchise matches.</strong><span>Change the search or switch off the My franchise filter.</span></div>}
-              <div className="teamGrid">
+              <div className={`teamGrid${teamViewMode === "compact" ? " compactTeamGrid" : ""}`}>
                 {visibleTeams.map((team) => {
                   const teamPurchases = purchases.filter((purchase) => purchase.team === team);
                   const squadUsed = MAX_SQUAD_SIZE - Number(teamSetup[team].squadSlots || 0) + teamPurchases.length;
                   const overseasUsed = MAX_OVERSEAS_SLOTS - Number(teamSetup[team].osSlots || 0) + teamPurchases.filter((purchase) => !String(purchase.country || "").toLowerCase().includes("india")).length;
                   const isConfigured = teamSetup[team].purse !== "" && teamSetup[team].squadSlots !== "" && teamSetup[team].osSlots !== "";
+                  const squadPercent = Math.max(0, Math.min(100, squadUsed / MAX_SQUAD_SIZE * 100));
+                  const overseasPercent = Math.max(0, Math.min(100, overseasUsed / MAX_OVERSEAS_SLOTS * 100));
+                  const teamStatus = !isConfigured ? "SETUP" : squadUsed >= MAX_SQUAD_SIZE ? "FULL" : "READY";
                   return (
                     <article key={team} className={team === profile.franchise ? "teamCard myTeamCard" : "teamCard"} style={{ "--team-color": TEAM_COLORS[team] }}>
                       <div className="teamCardHead">
                         <span className="teamBadge">{team}</span>
                         <div className="teamIdentity"><h3>{team}</h3><span className="teamCaption">FRANCHISE</span></div>
-                        <span className={isConfigured ? "teamStatus teamStatusReady" : "teamStatus"}>{isConfigured ? "READY" : "SETUP"}</span>
+                        <span className={`teamStatus${teamStatus === "READY" ? " teamStatusReady" : teamStatus === "FULL" ? " teamStatusFull" : ""}`}>{teamStatus}</span>
                       </div>
                       <div className="teamMetrics">
                         <div className="teamMetric purseMetric"><span>PURSE REMAINING</span><strong>{teamSetup[team].purse === "" ? "—" : `₹${Number(teamSetup[team].purse).toFixed(2)}`}<small>{teamSetup[team].purse === "" ? "" : "Cr"}</small></strong></div>
                         <div className="teamMetric"><span>SQUAD USED</span><strong>{squadUsed}<small>/ 25</small></strong><small>{Math.max(0, MAX_SQUAD_SIZE - squadUsed)} slots open</small></div>
                         <div className="teamMetric"><span>OVERSEAS USED</span><strong>{overseasUsed}<small>/ 8</small></strong><small>{Math.max(0, MAX_OVERSEAS_SLOTS - overseasUsed)} slots open</small></div>
+                      </div>
+                      <div className="teamRosterProgress" aria-label={`${team} squad capacity`}>
+                        <div className="teamProgressHeading"><span>SQUAD CAPACITY</span><strong>{squadPercent.toFixed(0)}%</strong></div>
+                        <div className="teamProgressTrack" role="progressbar" aria-label={`${team} squad filled`} aria-valuemin="0" aria-valuemax="25" aria-valuenow={Math.min(MAX_SQUAD_SIZE, Math.max(0, squadUsed))}><i style={{ width: `${squadPercent}%` }} /></div>
+                        <div className="teamProgressHeading teamProgressSecondary"><span>OVERSEAS SHARE</span><strong>{overseasUsed}/{MAX_OVERSEAS_SLOTS}</strong></div>
+                        <div className="teamProgressTrack teamProgressTrackOverseas" role="progressbar" aria-label={`${team} overseas slots filled`} aria-valuemin="0" aria-valuemax="8" aria-valuenow={Math.min(MAX_OVERSEAS_SLOTS, Math.max(0, overseasUsed))}><i style={{ width: `${overseasPercent}%` }} /></div>
                       </div>
                       {(() => {
                         const initialSquad = [

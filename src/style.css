@@ -791,3 +791,74 @@ body{background:radial-gradient(ellipse at 50% -18%,#29415f 0%,#121e32 35%,#080d
  .teamSoundCheckPanel{padding:13px}
  .auctionOverviewPage .auctionAnalyticsGrid article{padding:12px}
 }
+
+/* Team board polish: useful at a glance, without changing auction behavior. */
+.teamSummaryGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:20px 0 18px}
+.teamSummaryCard{position:relative;overflow:hidden;min-width:0;padding:16px 17px;border:1px solid #30445f;border-radius:15px;background:linear-gradient(145deg,#172840,#0c1626);box-shadow:inset 0 1px #ffffff08}
+.teamSummaryCard:before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:linear-gradient(#f5c400,#ff8a3d)}
+.teamSummaryCard>span{display:block;color:#91a5c2;font-size:9px;font-weight:900;letter-spacing:1.1px;line-height:1.4}
+.teamSummaryCard>strong{display:block;margin:8px 0 4px;color:#f2f6ff;font-size:clamp(21px,2.2vw,28px);font-weight:950;letter-spacing:-.7px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.teamSummaryCard>strong small{color:#9aacc5;font-size:12px;letter-spacing:0}
+.teamSummaryCard>small{display:block;color:#7f93b1;font-size:10px;line-height:1.45}
+.teamCard{transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
+.teamCard:hover{transform:translateY(-3px);box-shadow:0 18px 42px #0005,0 0 0 1px color-mix(in srgb,var(--team-color),transparent 72%)}
+.teamCard.myTeamCard{border-color:color-mix(in srgb,var(--team-color),#ffffff 24%)}
+.teamStatusFull{color:#ff8b93;background:#ff667012;border-color:#ff667044}
+.teamRosterProgress{display:grid;gap:7px;margin:0 0 14px;padding:12px 13px;border:1px solid #263852;border-radius:12px;background:linear-gradient(110deg,#0a1321,#0d1829)}
+.teamProgressHeading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.teamProgressHeading span{color:#8296b4;font-size:8px;font-weight:900;letter-spacing:1px}
+.teamProgressHeading strong{color:#e8eef9;font-size:10px;font-variant-numeric:tabular-nums}
+.teamProgressSecondary{margin-top:2px}
+.teamProgressSecondary strong{color:#aebed5}
+.teamProgressTrack{height:6px;overflow:hidden;border-radius:99px;background:#1a2a40;box-shadow:inset 0 1px 2px #0008}
+.teamProgressTrack i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,color-mix(in srgb,var(--team-color),#f5c400 35%),var(--team-color));box-shadow:0 0 12px color-mix(in srgb,var(--team-color),transparent 55%);transition:width .35s ease}
+.teamProgressTrackOverseas i{background:linear-gradient(90deg,#51a7ff,#a581ff)}
+.teamPurchaseRow{justify-content:flex-start}
+.teamPurchaseRow .purchasePlayerInfo{flex:1}
+.teamToolbar{border-color:#314561;box-shadow:inset 0 1px #ffffff08}
+.teamToolbar input:focus-visible,.teamToolbar select:focus-visible{outline:3px solid #f5c400;outline-offset:2px}
+.teamViewToggle{display:flex;align-items:center;gap:4px;padding:4px;border:1px solid #30445f;border-radius:11px;background:#091321}
+.teamViewToggle button{min-height:36px;padding:7px 10px;border:1px solid transparent;border-radius:8px;background:transparent;color:#96a9c4;font-size:10px;font-weight:850;white-space:nowrap}
+.teamViewToggle button:hover{color:#edf4ff;background:#17263b}
+.teamViewToggle button.active{border-color:#604f1c;background:linear-gradient(145deg,#382f15,#1c1a12);color:#ffdf69;box-shadow:inset 0 1px #ffffff0c}
+.compactTeamGrid{grid-template-columns:1fr!important}
+.compactTeamGrid .teamCard{display:grid;grid-template-columns:minmax(190px,.72fr) minmax(330px,1.28fr);column-gap:18px;align-items:start}
+.compactTeamGrid .teamCardHead{grid-column:1;grid-row:1}
+.compactTeamGrid .teamMetrics{grid-column:2;grid-row:1}
+.compactTeamGrid .teamRosterProgress{grid-column:2;grid-row:2}
+.compactTeamGrid .teamPurchasesDropdown{grid-column:1/-1}
+.compactTeamGrid .teamCard:before{left:0;top:0;bottom:0;right:auto;width:3px;height:auto}
+.selectionTeamCard{transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
+.selectionTeamCard:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--team-color) 70%,#ffffff 12%);box-shadow:0 15px 34px #0004}
+.selectionTeamCard.selected{box-shadow:0 0 0 1px color-mix(in srgb,var(--team-color) 58%,transparent),0 14px 32px #0004}
+.directoryPlayerCard{transition:transform .16s ease,border-color .16s ease,background .16s ease}
+.playerDirectoryCard:hover{transform:translateY(-1px);border-color:#526987;background:linear-gradient(120deg,#172740,#101a2b)}
+.directoryPlayerCard .playerPhotoCompact{align-self:center}
+.teamPurchaseRow .playerPhotoCompact{align-self:center}
+.unsoldPlayerRow{transition:background .15s ease,border-color .15s ease}
+.unsoldSelectRow:hover{background:#142137}
+.teamSummaryGrid,.teamGrid,.selectionTeamGrid,.playerDirectoryGrid{scroll-margin-top:90px}
+@media(max-width:900px){
+ .teamSummaryGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:650px){
+ .teamSummaryGrid{gap:8px;margin:15px 0}
+ .teamSummaryCard{padding:13px 13px 13px 15px;border-radius:12px}
+ .teamSummaryCard>span{font-size:8px;letter-spacing:.7px}
+ .teamSummaryCard>strong{font-size:clamp(18px,5vw,23px)}
+ .teamSummaryCard>small{font-size:9px}
+ .teamCard:hover,.selectionTeamCard:hover{transform:none}
+ .teamViewToggle{width:100%;grid-column:1/-1}
+ .teamViewToggle button{flex:1}
+ .compactTeamGrid .teamCard{display:block}
+ .compactTeamGrid .teamCard:before{right:0;bottom:auto;width:auto;height:3px}
+}
+@media(max-width:380px){
+ .teamSummaryCard{padding:11px 9px 11px 12px}
+ .teamSummaryCard>span{font-size:7px}
+ .teamSummaryCard>strong{font-size:18px}
+ .teamProgressHeading span{font-size:7px}
+}
+@media(prefers-reduced-motion:reduce){
+ .teamCard,.teamProgressTrack i,.selectionTeamCard,.playerDirectoryCard,.unsoldPlayerRow{transition:none}
+}
