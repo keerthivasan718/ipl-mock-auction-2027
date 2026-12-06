@@ -7,7 +7,7 @@ A real-time IPL auction room for franchise owners and a Host. The app keeps the 
 - Create separate auction rooms with private 10-character invite codes; new rooms include the 16-player LSG starting squad (₹83.55 Cr spent, ₹46.45 Cr remaining), while existing rooms stay unchanged.
 - The room creator becomes Host. Up to 10 members, including anonymous guest sessions, can claim franchises; other members can watch.
 - Host-controlled auction start, pause/resume, and adjustable 5–60 second bidding countdown.
-- Host-only pause/resume, skip, reset, owner management, announcements, and team setup controls.
+- Host-only pause/resume, skip, reset, owner management, and announcements.
 - Franchise owners can place validated bids for their claimed team; they cannot directly write shared room state.
 - Searchable player directory with set and auction-status filters.
 - Live sold/unsold, bid-count, spend, highest-sale, and top-spender summaries.
@@ -37,7 +37,7 @@ When updating an existing Supabase project, run `multi-room-auctions.sql` after 
 
 ## Roles and controls
 
-- **Host:** the signed-in user, including an anonymous guest, who creates a room. May start, pause/resume, and reset the auction; set the bid timer; manage franchise claims; publish announcements; and edit purse and roster slots. Guest Host access is tied to that browser's saved session.
+- **Host:** the signed-in user, including an anonymous guest, who creates a room. May start, pause/resume, and reset the auction; set the bid timer; manage franchise claims; and publish announcements. Team purses and open roster slots update automatically from auction purchases. Guest Host access is tied to that browser's saved session.
 - **Franchise owner:** a room member who claims a team before or after the Host starts. Multiple members can co-own a team and share its purse, squad, and bids. Registered accounts and signed guest sessions can claim and bid. The database validates the team, bid increment, purse, squad capacity, and overseas-player limit.
 - **Viewer:** a signed-in member or guest who joins with the invite link/code. Viewers can watch without selecting a team.
 

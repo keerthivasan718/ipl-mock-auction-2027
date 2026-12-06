@@ -1546,29 +1546,6 @@ function App() {
     setAnnouncementDraft("");
   }
 
-  function updateTeamField(team, field, value) {
-    if (profile?.role !== "host" || isRoomArchived || !TEAMS.includes(team)) return;
-    if (!["purse", "squadSlots", "osSlots"].includes(field)) return;
-    if (value !== "") {
-      const number = Number(value);
-      if (!Number.isFinite(number) || number < 0) return;
-      if (field === "squadSlots" && (!Number.isInteger(number) || number > MAX_SQUAD_SIZE)) return;
-      if (field === "osSlots" && (!Number.isInteger(number) || number > MAX_OVERSEAS_SLOTS)) return;
-    }
-    if (field === "squadSlots" || field === "osSlots") {
-      const teamPurchases = purchases.filter((purchase) => purchase.team === team);
-      const purchasedSlots = field === "squadSlots"
-        ? teamPurchases.length
-        : teamPurchases.filter((purchase) => !String(purchase.country || "").toLowerCase().includes("india")).length;
-      const remaining = value === "" ? "" : Number(value);
-      if (remaining !== "" && remaining + purchasedSlots > (field === "squadSlots" ? MAX_SQUAD_SIZE : MAX_OVERSEAS_SLOTS)) return;
-      const storedValue = remaining === "" ? "" : String(remaining + purchasedSlots);
-      setTeamSetup((previous) => ({ ...previous, [team]: { ...previous[team], [field]: storedValue } }));
-      return;
-    }
-    setTeamSetup((previous) => ({ ...previous, [team]: { ...previous[team], [field]: value } }));
-  }
-
   function exportAuctionReport() {
     const rows = [
       ["Type", "Player", "Franchise", "Amount (Lakh)", "Timestamp"],
@@ -1711,7 +1688,7 @@ function App() {
                 const overseasUsed = MAX_OVERSEAS_SLOTS - Number(setup.osSlots || 0) + teamPurchases.filter((purchase) => !String(purchase.country || "").toLowerCase().includes("india")).length;
                 return <article key={team} className={selected ? "selectionTeamCard selected" : "selectionTeamCard"} style={{ "--team-color": TEAM_COLORS[team] }}>
                   <div className="selectionTeamIdentity"><span className="teamBadge selectionLogo">{team}</span><div><h3>{team}</h3><small>{owner ? (selected ? "Your franchise" : "With " + teamOwners.map((entry) => entry.owner_name).join(", ")) : "Available to claim"}</small></div><span className={owner ? "ownerBoardStatus selected" : "ownerBoardStatus"}>{owner ? `${teamOwners.length} OWNER${teamOwners.length === 1 ? "" : "S"}` : "OPEN"}</span></div>
-                  <div className="selectionTeamMetrics"><div><small>{profile.role === "host" ? "PURSE LEFT · CR" : "PURSE LEFT"}</small>{profile.role === "host" ? <input className="teamSetupInput" type="number" min="0" step="0.01" aria-label={`${team} purse remaining in crore`} value={setup.purse} onChange={(event) => updateTeamField(team, "purse", event.target.value)} disabled={isRoomArchived} /> : <strong>₹{Number(setup.purse).toFixed(2)} Cr</strong>}</div><div><small>{profile.role === "host" ? "SQUAD SLOTS OPEN" : "SQUAD USED"}</small>{profile.role === "host" ? <><input className="teamSetupInput" type="number" min="0" max={MAX_SQUAD_SIZE - teamPurchases.length} step="1" aria-label={`${team} squad slots open`} value={Math.max(0, Number(setup.squadSlots) - teamPurchases.length)} onChange={(event) => updateTeamField(team, "squadSlots", event.target.value)} disabled={isRoomArchived} /><small>{squadUsed} / 25 used</small></> : <><strong>{squadUsed} / 25</strong><small>{Math.max(0, MAX_SQUAD_SIZE - squadUsed)} slots open</small></>}</div><div><small>{profile.role === "host" ? "OVERSEAS SLOTS OPEN" : "OVERSEAS USED"}</small>{profile.role === "host" ? <><input className="teamSetupInput" type="number" min="0" max={MAX_OVERSEAS_SLOTS - teamPurchases.filter((purchase) => !String(purchase.country || "").toLowerCase().includes("india")).length} step="1" aria-label={`${team} overseas slots open`} value={Math.max(0, Number(setup.osSlots) - teamPurchases.filter((purchase) => !String(purchase.country || "").toLowerCase().includes("india")).length)} onChange={(event) => updateTeamField(team, "osSlots", event.target.value)} disabled={isRoomArchived} /><small>{overseasUsed} / 8 used</small></> : <><strong>{overseasUsed} / 8</strong><small>{Math.max(0, MAX_OVERSEAS_SLOTS - overseasUsed)} slots open</small></>}</div></div>
+                  <div className="selectionTeamMetrics"><div><small>PURSE LEFT</small><strong>₹{Number(setup.purse).toFixed(2)} Cr</strong></div><div><small>SQUAD USED</small><strong>{squadUsed} / 25</strong><small>{Math.max(0, MAX_SQUAD_SIZE - squadUsed)} slots open</small></div><div><small>OVERSEAS USED</small><strong>{overseasUsed} / 8</strong><small>{Math.max(0, MAX_OVERSEAS_SLOTS - overseasUsed)} slots open</small></div></div>
                   {(available || selected || profile.role !== "host") && <button className={selected ? "secondary" : "primary"} disabled={authBusy || roomBusy || isRoomArchived} onClick={() => handleClaimTeam(selected ? null : team)}>{selected ? "Release " + team : owner ? "Join " + team + " as Co-owner" : "Select " + team}</button>}
                   {profile.role === "host" && owner && owner.role !== "host" && <button className="danger ownerRemoveButton" disabled={authBusy} onClick={() => removeFranchiseOwner(owner.user_id, team)}>Remove Owner</button>}
                 </article>;
@@ -1919,7 +1896,7 @@ function App() {
         {session && activeRoom && auctionStarted && activeTab === "teams" && (
           <main>
             <section className="panel">
-              <div className="sectionHead"><div><p className="eyebrow">FRANCHISE DASHBOARD</p><h1>Team Overview</h1><p className="muted">Purse and roster usage for all ten franchises. Maximum squad size: 25, including up to 8 overseas players.{profile.role === "host" ? " Host edits save to the shared room automatically." : ""}</p></div><div className="dashboardActions"><div className="pill">10 FRANCHISES</div><button className="secondary" onClick={exportAuctionReport} disabled={!bidHistory.length && !purchases.length && !startingSquad.length && !unsoldPlayers.length}>⇩ Export CSV</button></div></div>
+              <div className="sectionHead"><div><p className="eyebrow">FRANCHISE DASHBOARD</p><h1>Team Overview</h1><p className="muted">Purse and roster usage for all ten franchises. Purse and open slots update automatically after each sale. Maximum squad size: 25, including up to 8 overseas players.</p></div><div className="dashboardActions"><div className="pill">10 FRANCHISES</div><button className="secondary" onClick={exportAuctionReport} disabled={!bidHistory.length && !purchases.length && !startingSquad.length && !unsoldPlayers.length}>⇩ Export CSV</button></div></div>
               <div className="teamToolbar">
                 <label className="teamSearchField">Find franchise<input type="search" value={teamSearch} onChange={(event) => setTeamSearch(event.target.value)} placeholder="Search CSK, RCB, MI…" /></label>
                 <label className="teamSortField">Rank by<select value={teamSort} onChange={(event) => setTeamSort(event.target.value)}><option value="default">Default order</option><option value="purse-high">Highest purse</option><option value="purse-low">Lowest purse</option><option value="squad-high">Most squad used</option><option value="overseas-high">Most overseas used</option></select></label>
@@ -1941,9 +1918,9 @@ function App() {
                         <span className={isConfigured ? "teamStatus teamStatusReady" : "teamStatus"}>{isConfigured ? "READY" : "SETUP"}</span>
                       </div>
                       <div className="teamMetrics">
-                        <div className="teamMetric purseMetric"><span>PURSE REMAINING</span>{profile.role === "host" ? <input className="teamSetupInput" type="number" min="0" step="0.01" aria-label={`${team} purse remaining in crore`} value={teamSetup[team].purse} onChange={(event) => updateTeamField(team, "purse", event.target.value)} disabled={isRoomArchived} /> : <strong>{teamSetup[team].purse === "" ? "—" : `₹${Number(teamSetup[team].purse).toFixed(2)}`}<small>{teamSetup[team].purse === "" ? "" : "Cr"}</small></strong>}</div>
-                        <div className="teamMetric"><span>{profile.role === "host" ? "SQUAD SLOTS OPEN" : "SQUAD USED"}</span>{profile.role === "host" ? <><input className="teamSetupInput" type="number" min="0" max={MAX_SQUAD_SIZE - teamPurchases.length} step="1" aria-label={`${team} squad slots open`} value={Math.max(0, Number(teamSetup[team].squadSlots) - teamPurchases.length)} onChange={(event) => updateTeamField(team, "squadSlots", event.target.value)} disabled={isRoomArchived} /><small>{squadUsed} / 25 used</small></> : <><strong>{squadUsed}<small>/ 25</small></strong><small>{Math.max(0, MAX_SQUAD_SIZE - squadUsed)} slots open</small></>}</div>
-                        <div className="teamMetric"><span>{profile.role === "host" ? "OVERSEAS SLOTS OPEN" : "OVERSEAS USED"}</span>{profile.role === "host" ? <><input className="teamSetupInput" type="number" min="0" max={MAX_OVERSEAS_SLOTS - teamPurchases.filter((purchase) => !String(purchase.country || "").toLowerCase().includes("india")).length} step="1" aria-label={`${team} overseas slots open`} value={Math.max(0, Number(teamSetup[team].osSlots) - teamPurchases.filter((purchase) => !String(purchase.country || "").toLowerCase().includes("india")).length)} onChange={(event) => updateTeamField(team, "osSlots", event.target.value)} disabled={isRoomArchived} /><small>{overseasUsed} / 8 used</small></> : <><strong>{overseasUsed}<small>/ 8</small></strong><small>{Math.max(0, MAX_OVERSEAS_SLOTS - overseasUsed)} slots open</small></>}</div>
+                        <div className="teamMetric purseMetric"><span>PURSE REMAINING</span><strong>{teamSetup[team].purse === "" ? "—" : `₹${Number(teamSetup[team].purse).toFixed(2)}`}<small>{teamSetup[team].purse === "" ? "" : "Cr"}</small></strong></div>
+                        <div className="teamMetric"><span>SQUAD USED</span><strong>{squadUsed}<small>/ 25</small></strong><small>{Math.max(0, MAX_SQUAD_SIZE - squadUsed)} slots open</small></div>
+                        <div className="teamMetric"><span>OVERSEAS USED</span><strong>{overseasUsed}<small>/ 8</small></strong><small>{Math.max(0, MAX_OVERSEAS_SLOTS - overseasUsed)} slots open</small></div>
                       </div>
                       {(() => {
                         const initialSquad = [
