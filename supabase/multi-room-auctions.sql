@@ -373,6 +373,11 @@ begin
      or coalesce(v_team_setup->>'osSlots','') = '' then
     raise exception 'Host has not completed setup for your franchise';
   end if;
+  if (v_team_setup->>'purse')::numeric < 0
+     or (v_team_setup->>'squadSlots')::integer not between 0 and 25
+     or (v_team_setup->>'osSlots')::integer not between 0 and 8 then
+    raise exception 'Host team setup is outside the allowed purse or roster limits';
+  end if;
   v_purse := (v_team_setup->>'purse')::numeric;
   if v_purse < v_proposed_bid / 100 then raise exception 'Your franchise purse is insufficient for this bid'; end if;
 

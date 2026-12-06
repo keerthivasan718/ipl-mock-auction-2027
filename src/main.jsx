@@ -1503,7 +1503,14 @@ function App() {
   }
 
   function updateTeamField(team, field, value) {
-    if (isRoomArchived) return;
+    if (profile?.role !== "host" || isRoomArchived || !TEAMS.includes(team)) return;
+    if (!["purse", "squadSlots", "osSlots"].includes(field)) return;
+    if (value !== "") {
+      const number = Number(value);
+      if (!Number.isFinite(number) || number < 0) return;
+      if (field === "squadSlots" && (!Number.isInteger(number) || number > MAX_SQUAD_SIZE)) return;
+      if (field === "osSlots" && (!Number.isInteger(number) || number > MAX_OVERSEAS_SLOTS)) return;
+    }
     setTeamSetup((previous) => ({ ...previous, [team]: { ...previous[team], [field]: value } }));
   }
 
@@ -1649,7 +1656,7 @@ function App() {
                 const overseasUsed = MAX_OVERSEAS_SLOTS - Number(setup.osSlots || 0) + teamPurchases.filter((purchase) => !String(purchase.country || "").toLowerCase().includes("india")).length;
                 return <article key={team} className={selected ? "selectionTeamCard selected" : "selectionTeamCard"} style={{ "--team-color": TEAM_COLORS[team] }}>
                   <div className="selectionTeamIdentity"><span className="teamBadge selectionLogo">{team}</span><div><h3>{team}</h3><small>{owner ? (selected ? "Your franchise" : "With " + teamOwners.map((entry) => entry.owner_name).join(", ")) : "Available to claim"}</small></div><span className={owner ? "ownerBoardStatus selected" : "ownerBoardStatus"}>{owner ? `${teamOwners.length} OWNER${teamOwners.length === 1 ? "" : "S"}` : "OPEN"}</span></div>
-                  <div className="selectionTeamMetrics"><div><small>PURSE LEFT</small><strong>₹{Number(setup.purse).toFixed(2)} Cr</strong></div><div><small>SQUAD USED</small><strong>{squadUsed} / 25</strong><small>{Math.max(0, MAX_SQUAD_SIZE - squadUsed)} slots open</small></div><div><small>OVERSEAS USED</small><strong>{overseasUsed} / 8</strong><small>{Math.max(0, MAX_OVERSEAS_SLOTS - overseasUsed)} slots open</small></div></div>
+                  <div className="selectionTeamMetrics"><div><small>{profile.role === "host" ? "PURSE LEFT · CR" : "PURSE LEFT"}</small>{profile.role === "host" ? <input className="teamSetupInput" type="number" min="0" step="0.01" aria-label={`${team} purse remaining in crore`} value={setup.purse} onChange={(event) => updateTeamField(team, "purse", event.target.value)} disabled={isRoomArchived} /> : <strong>₹{Number(setup.purse).toFixed(2)} Cr</strong>}</div><div><small>{profile.role === "host" ? "SQUAD SLOTS OPEN" : "SQUAD USED"}</small>{profile.role === "host" ? <><input className="teamSetupInput" type="number" min="0" max={MAX_SQUAD_SIZE} step="1" aria-label={`${team} squad slots open`} value={setup.squadSlots} onChange={(event) => updateTeamField(team, "squadSlots", event.target.value)} disabled={isRoomArchived} /><small>{squadUsed} / 25 used</small></> : <><strong>{squadUsed} / 25</strong><small>{Math.max(0, MAX_SQUAD_SIZE - squadUsed)} slots open</small></>}</div><div><small>{profile.role === "host" ? "OVERSEAS SLOTS OPEN" : "OVERSEAS USED"}</small>{profile.role === "host" ? <><input className="teamSetupInput" type="number" min="0" max={MAX_OVERSEAS_SLOTS} step="1" aria-label={`${team} overseas slots open`} value={setup.osSlots} onChange={(event) => updateTeamField(team, "osSlots", event.target.value)} disabled={isRoomArchived} /><small>{overseasUsed} / 8 used</small></> : <><strong>{overseasUsed} / 8</strong><small>{Math.max(0, MAX_OVERSEAS_SLOTS - overseasUsed)} slots open</small></>}</div></div>
                   {(available || selected || profile.role !== "host") && <button className={selected ? "secondary" : "primary"} disabled={authBusy || roomBusy || isRoomArchived} onClick={() => handleClaimTeam(selected ? null : team)}>{selected ? "Release " + team : owner ? "Join " + team + " as Co-owner" : "Select " + team}</button>}
                   {profile.role === "host" && owner && owner.role !== "host" && <button className="danger ownerRemoveButton" disabled={authBusy} onClick={() => removeFranchiseOwner(owner.user_id, team)}>Remove Owner</button>}
                 </article>;
@@ -1841,7 +1848,7 @@ function App() {
           {finalUnsoldAuctionPlayers.length ? <div className="unsoldPlayersList">{finalUnsoldAuctionPlayers.map((player) => <div className="unsoldPlayerRow" key={player.playerId}><PlayerPortrait player={player} compact /><div className="playerListInfo"><strong>{player.playerName}</strong><small>{player.country || "Country unavailable"} · Base price {formatBid(player.reservePriceLakh)}</small></div><span>READY</span></div>)}</div> : <p className="unsoldEmpty">No players were selected for this round.</p>}
           </section></main>
         )}
-{session && activeRoom && auctionStarted && activeTab === "unsold" && (
+        {session && activeRoom && auctionStarted && activeTab === "unsold" && !(auctionComplete && unsoldAuctionStarted) && (
           <main>
             <section className="panel">
               <div className="sectionHead"><div><p className="eyebrow">LOT RESULTS</p><h1>Unsold Players</h1><p className="muted">Players with no bids at timer expiry are listed here.</p></div><div className="pill">{unsoldPlayers.length} UNSOLD</div></div>
