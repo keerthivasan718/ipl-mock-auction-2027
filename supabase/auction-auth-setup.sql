@@ -275,10 +275,10 @@ set state = jsonb_set(
   coalesce(state, '{}'::jsonb),
   '{teamSetup}',
   '{
-    "CSK":{"purse":"54.50","squadSlots":"5","osSlots":"3"},
+    "CSK":{"purse":"56.30","squadSlots":"5","osSlots":"3"},
     "MI":{"purse":"38.15","squadSlots":"11","osSlots":"3"},
     "RCB":{"purse":"20.25","squadSlots":"6","osSlots":"2"},
-    "KKR":{"purse":"50.45","squadSlots":"4","osSlots":"1"},
+    "KKR":{"purse":"57.60","squadSlots":"5","osSlots":"1"},
     "DC":{"purse":"54.45","squadSlots":"8","osSlots":"3"},
     "SRH":{"purse":"51.45","squadSlots":"9","osSlots":"3"},
     "RR":{"purse":"27.05","squadSlots":"6","osSlots":"3"},
@@ -310,10 +310,10 @@ begin
 
   v_state := jsonb_build_object(
     'teamSetup', '{
-      "CSK":{"purse":"54.50","squadSlots":"5","osSlots":"3"},
+      "CSK":{"purse":"56.30","squadSlots":"5","osSlots":"3"},
       "MI":{"purse":"38.15","squadSlots":"11","osSlots":"3"},
       "RCB":{"purse":"20.25","squadSlots":"6","osSlots":"2"},
-      "KKR":{"purse":"50.45","squadSlots":"4","osSlots":"1"},
+      "KKR":{"purse":"57.60","squadSlots":"5","osSlots":"1"},
       "DC":{"purse":"54.45","squadSlots":"8","osSlots":"3"},
       "SRH":{"purse":"51.45","squadSlots":"9","osSlots":"3"},
       "RR":{"purse":"27.05","squadSlots":"6","osSlots":"3"},
