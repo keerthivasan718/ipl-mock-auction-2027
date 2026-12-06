@@ -4,7 +4,7 @@ A real-time IPL auction room for franchise owners and a Host. The app keeps the 
 
 ## Features
 
-- Create separate auction rooms with private 10-character invite codes; each room starts with a clean team board.
+- Create separate auction rooms with private 10-character invite codes; new rooms include the 16-player LSG starting squad (₹83.55 Cr spent, ₹46.45 Cr remaining), while existing rooms stay unchanged.
 - The room creator becomes Host. Up to 10 members, including anonymous guest sessions, can claim franchises; other members can watch.
 - Host-controlled auction start, pause/resume, and adjustable 5–60 second bidding countdown.
 - Host-only pause/resume, skip, reset, owner management, announcements, and team setup controls.

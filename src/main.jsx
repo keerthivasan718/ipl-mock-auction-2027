@@ -168,6 +168,30 @@ const INITIAL_TEAM_SETUP = {
   LSG: { purse: "47.50", squadSlots: "9", osSlots: "3" }
 };
 
+const NEW_ROOM_TEAM_SETUP = {
+  ...INITIAL_TEAM_SETUP,
+  LSG: { purse: "46.45", squadSlots: "9", osSlots: "3" }
+};
+
+const DEFAULT_LSG_STARTING_SQUAD = [
+  { team: "LSG", playerName: "Mitch Marsh", amountLakh: 340, country: "Australia" },
+  { team: "LSG", playerName: "Venkatesh Iyer", amountLakh: 700, country: "India" },
+  { team: "LSG", playerName: "Josh Inglis", amountLakh: 860, country: "Australia" },
+  { team: "LSG", playerName: "Nicholas Pooran", amountLakh: 2100, country: "West Indies" },
+  { team: "LSG", playerName: "Ayush Badoni", amountLakh: 400, country: "India" },
+  { team: "LSG", playerName: "Sarfraz Khan", amountLakh: 200, country: "India" },
+  { team: "LSG", playerName: "Sam Curran", amountLakh: 200, country: "England" },
+  { team: "LSG", playerName: "Shahbaz Ahmed", amountLakh: 240, country: "India" },
+  { team: "LSG", playerName: "Kuldeep Yadav", amountLakh: 1325, country: "India" },
+  { team: "LSG", playerName: "Anshul Kamboj", amountLakh: 200, country: "India" },
+  { team: "LSG", playerName: "Moshin Khan", amountLakh: 400, country: "India" },
+  { team: "LSG", playerName: "Madhav Tiwari", amountLakh: 30, country: "India" },
+  { team: "LSG", playerName: "Aiden Markram", amountLakh: 200, country: "South Africa" },
+  { team: "LSG", playerName: "Mayank Yadav", amountLakh: 1100, country: "India" },
+  { team: "LSG", playerName: "Arjun Tendulkar", amountLakh: 30, country: "India" },
+  { team: "LSG", playerName: "Akash Singh", amountLakh: 30, country: "India" }
+];
+
 function App() {
   const [players, setPlayers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -176,6 +200,8 @@ function App() {
   const [profile, setProfile] = useState(null);
   const [activeRoom, setActiveRoom] = useState(null);
   const isRoomArchived = Boolean(activeRoom?.archived_at);
+  const [hasStartingLsgSquad, setHasStartingLsgSquad] = useState(false);
+  const [startingSquad, setStartingSquad] = useState([]);
   const [myRooms, setMyRooms] = useState([]);
   const [roomNameDraft, setRoomNameDraft] = useState("IPL Mock Auction");
   const [roomCodeDraft, setRoomCodeDraft] = useState("");
@@ -364,6 +390,8 @@ function App() {
     resolvedPlayerIndex.current = -1;
     setAuctionStarted(false);
     setTeamSetup(INITIAL_TEAM_SETUP);
+    setHasStartingLsgSquad(false);
+    setStartingSquad([]);
     setCurrentPlayerIndex(0);
     setCurrentBid(getOpeningBid(players[0]?.reserve_price_lakh || 0));
     setBidTeam("");
@@ -419,11 +447,13 @@ function App() {
     setRoomBusy(true);
     setAuthMessage("");
     const initialState = {
-      teamSetup: INITIAL_TEAM_SETUP,
+      teamSetup: NEW_ROOM_TEAM_SETUP,
       currentPlayerIndex: 0,
       currentBid: getOpeningBid(players[0].reserve_price_lakh),
       bidTeam: "",
       purchases: [],
+      hasStartingLsgSquad: true,
+      startingSquad: DEFAULT_LSG_STARTING_SQUAD,
       bidHistory: [],
       hostAnnouncement: "",
       unsoldPlayers: [],
@@ -688,6 +718,10 @@ function App() {
         lotResult: state.lotResult || null
       };
       if (state.teamSetup) setTeamSetup(state.teamSetup);
+      if (typeof state.hasStartingLsgSquad === "boolean") {
+        setHasStartingLsgSquad(state.hasStartingLsgSquad);
+        setStartingSquad(state.hasStartingLsgSquad && Array.isArray(state.startingSquad) ? state.startingSquad : []);
+      }
       if (Number.isInteger(state.currentPlayerIndex)) setCurrentPlayerIndex(state.currentPlayerIndex);
       if (Number.isFinite(state.currentBid)) setCurrentBid(state.currentBid);
       if (typeof state.bidTeam === "string") setBidTeam(state.bidTeam);
@@ -766,7 +800,7 @@ function App() {
       if (ownerBidRequestHandled.current >= ownerBidRequestCount.current) return;
       ownerBidRequestHandled.current = ownerBidRequestCount.current;
     }
-    const state = { teamSetup, currentPlayerIndex, currentBid, bidTeam, purchases, bidHistory, hostAnnouncement, unsoldPlayers, bidTimer, auctionStarted, playerOrderIds, lotResult, unsoldAuctionStarted, finalUnsoldAuctionPlayers };
+    const state = { teamSetup, currentPlayerIndex, currentBid, bidTeam, purchases, hasStartingLsgSquad, startingSquad, bidHistory, hostAnnouncement, unsoldPlayers, bidTimer, auctionStarted, playerOrderIds, lotResult, unsoldAuctionStarted, finalUnsoldAuctionPlayers };
     const stateJson = JSON.stringify(state);
     if (profile.role === "host" && stateJson === lastSyncedJson.current) return;
     lastSyncedJson.current = stateJson;
@@ -847,7 +881,7 @@ function App() {
       }
       setSyncMessage("Auction sync failed: " + getErrorMessage(syncError));
     });
-  }, [roomReady, session, activeRoom?.room_id, activeRoom?.archived_at, isRoomArchived, profile, teamSetup, currentPlayerIndex, currentBid, bidTeam, purchases, bidHistory, hostAnnouncement, unsoldPlayers, bidTimer, auctionStarted, playerOrderIds, lotResult, unsoldAuctionStarted, finalUnsoldAuctionPlayers]);
+  }, [roomReady, session, activeRoom?.room_id, activeRoom?.archived_at, isRoomArchived, profile, teamSetup, currentPlayerIndex, currentBid, bidTeam, purchases, hasStartingLsgSquad, startingSquad, bidHistory, hostAnnouncement, unsoldPlayers, bidTimer, auctionStarted, playerOrderIds, lotResult, unsoldAuctionStarted, finalUnsoldAuctionPlayers]);
 
   const auctionPlayers = useMemo(() => {
     if (unsoldAuctionStarted) return finalUnsoldAuctionPlayers.map((entry) => players.find((player) => String(player.id) === String(entry.playerId))).filter(Boolean);
@@ -890,20 +924,21 @@ function App() {
   const directoryPlayers = filteredPlayers.slice((playerDirectoryPage - 1) * PLAYER_DIRECTORY_PAGE_SIZE, playerDirectoryPage * PLAYER_DIRECTORY_PAGE_SIZE);
   useEffect(() => { setPlayerDirectoryPage(1); }, [playerSearch, playerSetFilter, playerStatusFilter]);
   useEffect(() => { setPlayerDirectoryPage((page) => Math.min(page, directoryPageCount)); }, [directoryPageCount]);
+  const recordedSales = useMemo(() => [...startingSquad, ...purchases], [startingSquad, purchases]);
   const totalAuctionSpendLakh = useMemo(
-    () => purchases.reduce((total, purchase) => total + Number(purchase.amountLakh || 0), 0),
-    [purchases]
+    () => recordedSales.reduce((total, purchase) => total + Number(purchase.amountLakh || 0), 0),
+    [recordedSales]
   );
   const highestSale = useMemo(
-    () => purchases.reduce((highest, purchase) => !highest || Number(purchase.amountLakh) > Number(highest.amountLakh) ? purchase : highest, null),
-    [purchases]
+    () => recordedSales.reduce((highest, purchase) => !highest || Number(purchase.amountLakh) > Number(highest.amountLakh) ? purchase : highest, null),
+    [recordedSales]
   );
   const topSpendingTeam = useMemo(
     () => TEAMS.map((team) => ({
       team,
-      spend: purchases.filter((purchase) => purchase.team === team).reduce((total, purchase) => total + Number(purchase.amountLakh || 0), 0)
+      spend: recordedSales.filter((purchase) => purchase.team === team).reduce((total, purchase) => total + Number(purchase.amountLakh || 0), 0)
     })).sort((a, b) => b.spend - a.spend)[0],
-    [purchases]
+    [recordedSales]
   );
   const visibleTeams = useMemo(() => {
     const query = teamSearch.trim().toLowerCase();
@@ -1003,7 +1038,10 @@ function App() {
 
   async function resetAuction() {
     if (profile?.role !== "host" || !activeRoom || isRoomArchived) return;
-    const confirmed = window.confirm("Start a new auction? This clears all purchases, unsold players, bids and auction progress, and restores the original purse and slot values for every team. Team ownership selections will be kept.");
+    const resetMessage = hasStartingLsgSquad
+      ? "Reset this auction? This clears auction activity, then restores the LSG starting squad, its ₹46.45 Cr purse and the original slots. Team ownership selections will be kept."
+      : "Start a new auction? This clears all purchases, unsold players, bids and auction progress, and restores the original purse and slot values for every team. Team ownership selections will be kept.";
+    const confirmed = window.confirm(resetMessage);
     if (!confirmed) return;
     setAuthBusy(true);
     const { error: resetError } = await supabase.rpc("reset_auction_room_for_room", { p_room_id: activeRoom.room_id });
@@ -1011,7 +1049,8 @@ function App() {
     if (resetError) { setSyncMessage("Auction reset failed: " + resetError.message); window.alert("Auction reset failed. Apply supabase/multi-room-auctions.sql first. " + resetError.message); return; }
     resolvedPlayerIndex.current = -1;
     lastSyncedJson.current = "";
-    setTeamSetup(INITIAL_TEAM_SETUP);
+    setTeamSetup(hasStartingLsgSquad ? NEW_ROOM_TEAM_SETUP : INITIAL_TEAM_SETUP);
+    setStartingSquad(hasStartingLsgSquad ? DEFAULT_LSG_STARTING_SQUAD : []);
     setCurrentPlayerIndex(0);
     setCurrentBid(getOpeningBid(players[0]?.reserve_price_lakh || 0));
     setBidTeam("");
@@ -1449,6 +1488,7 @@ function App() {
     const rows = [
       ["Type", "Player", "Franchise", "Amount (Lakh)", "Timestamp"],
       ...bidHistory.map((entry) => ["BID", entry.playerName, entry.team, entry.amountLakh, entry.createdAt]),
+      ...startingSquad.map((entry) => ["STARTING SQUAD", entry.playerName, entry.team, entry.amountLakh, ""]),
       ...purchases.map((entry) => ["SOLD", entry.playerName, entry.team, entry.amountLakh, ""]),
       ...unsoldPlayers.map((entry) => ["UNSOLD", entry.playerName, "", "", ""])
     ];
@@ -1641,9 +1681,9 @@ function App() {
 
         {session && activeRoom && auctionStarted && activeTab === "overview" && (
           <main><section className="panel auctionOverviewPage">
-            <div className="sectionHead"><div><p className="eyebrow">AUCTION SNAPSHOT</p><h1>Room Overview</h1><p className="muted">Sales, spending and recent bids at a glance.</p></div><button className="secondary" onClick={exportAuctionReport} disabled={!bidHistory.length && !purchases.length && !unsoldPlayers.length}>⇩ Export CSV</button></div>
+            <div className="sectionHead"><div><p className="eyebrow">AUCTION SNAPSHOT</p><h1>Room Overview</h1><p className="muted">Sales, spending and recent bids at a glance.</p></div><button className="secondary" onClick={exportAuctionReport} disabled={!bidHistory.length && !purchases.length && !startingSquad.length && !unsoldPlayers.length}>⇩ Export CSV</button></div>
             <div className="auctionAnalyticsGrid" aria-label="Auction statistics">
-              <article><span>LOTS SOLD</span><strong>{purchases.length}</strong><small>completed sales</small></article><article><span>UNSOLD</span><strong>{unsoldPlayers.length}</strong><small>awaiting review</small></article>
+              <article><span>PLAYERS ACQUIRED</span><strong>{recordedSales.length}</strong><small>starting squad + auction sales</small></article><article><span>UNSOLD</span><strong>{unsoldPlayers.length}</strong><small>awaiting review</small></article>
               <article><span>VALID BIDS</span><strong>{bidHistory.length}</strong><small>recorded in auction</small></article><article><span>TOTAL SPEND</span><strong>{formatBid(totalAuctionSpendLakh)}</strong><small>across all franchises</small></article>
               <article><span>HIGHEST SALE</span><strong>{highestSale ? formatBid(highestSale.amountLakh) : "—"}</strong><small>{highestSale?.playerName || "No completed sales"}</small></article><article><span>TOP SPENDER</span><strong>{topSpendingTeam?.spend ? topSpendingTeam.team : "—"}</strong><small>{topSpendingTeam?.spend ? formatBid(topSpendingTeam.spend) + " committed" : "No spend recorded"}</small></article>
             </div>
@@ -1792,7 +1832,7 @@ function App() {
         {session && activeRoom && auctionStarted && activeTab === "teams" && (
           <main>
             <section className="panel">
-              <div className="sectionHead"><div><p className="eyebrow">FRANCHISE DASHBOARD</p><h1>Team Overview</h1><p className="muted">Purse and roster usage for all ten franchises. Maximum squad size: 25, including up to 8 overseas players.{profile.role === "host" ? " Host edits save to the shared room automatically." : ""}</p></div><div className="dashboardActions"><div className="pill">10 FRANCHISES</div><button className="secondary" onClick={exportAuctionReport} disabled={!bidHistory.length && !purchases.length && !unsoldPlayers.length}>⇩ Export CSV</button></div></div>
+              <div className="sectionHead"><div><p className="eyebrow">FRANCHISE DASHBOARD</p><h1>Team Overview</h1><p className="muted">Purse and roster usage for all ten franchises. Maximum squad size: 25, including up to 8 overseas players.{profile.role === "host" ? " Host edits save to the shared room automatically." : ""}</p></div><div className="dashboardActions"><div className="pill">10 FRANCHISES</div><button className="secondary" onClick={exportAuctionReport} disabled={!bidHistory.length && !purchases.length && !startingSquad.length && !unsoldPlayers.length}>⇩ Export CSV</button></div></div>
               <div className="teamToolbar">
                 <label className="teamSearchField">Find franchise<input type="search" value={teamSearch} onChange={(event) => setTeamSearch(event.target.value)} placeholder="Search CSK, RCB, MI…" /></label>
                 <label className="teamSortField">Rank by<select value={teamSort} onChange={(event) => setTeamSort(event.target.value)}><option value="default">Default order</option><option value="purse-high">Highest purse</option><option value="purse-low">Lowest purse</option><option value="squad-high">Most squad used</option><option value="overseas-high">Most overseas used</option></select></label>
@@ -1819,7 +1859,14 @@ function App() {
                         <div className="teamMetric"><span>{profile.role === "host" ? "OVERSEAS SLOTS OPEN" : "OVERSEAS USED"}</span>{profile.role === "host" ? <input className="teamSetupInput" type="number" min="0" max="8" step="1" aria-label={`${team} overseas slots open`} value={teamSetup[team].osSlots} onChange={(event) => updateTeamField(team, "osSlots", event.target.value)} disabled={isRoomArchived} /> : <strong>{overseasUsed}<small>/ 8</small></strong>}</div>
                       </div>
                       {(() => {
-                        const initialSquad = getInitialTeamSquad(team);
+                        const initialSquad = [
+                          ...getInitialTeamSquad(team),
+                          ...(team === "LSG" ? startingSquad.map((player) => ({
+                            ...player,
+                            valueLakh: player.amountLakh,
+                            isAuctionBuy: true
+                          })) : [])
+                        ];
                         const combinedSquad = [
                           ...initialSquad,
                           ...teamPurchases.map((purchase) => ({
