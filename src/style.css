@@ -664,3 +664,81 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .teamCard.myTeamCard:after{content:"YOUR FRANCHISE";position:absolute;top:7px;right:15px;color:var(--team-color);font-size:6px;font-weight:950;letter-spacing:1px;opacity:.9}
 @media(max-width:900px){.teamToolbar{grid-template-columns:minmax(0,1.5fr) minmax(150px,1fr);align-items:end}.teamResultCount{justify-self:start}}
 @media(max-width:480px){.teamToolbar{grid-template-columns:1fr;gap:9px;padding:11px}.teamMineFilter,.teamResultCount{width:100%}.teamCard.myTeamCard:after{top:7px;right:12px}}
+
+/* Small-screen auction ergonomics and reliable portrait framing */
+.auctionProgress{display:grid;grid-template-columns:auto minmax(80px,1fr);align-items:center;gap:18px;margin:16px 2px 4px;padding:12px 14px;border:1px solid #283a54;border-radius:13px;background:#0c1626}
+.auctionProgress>div:first-child{display:grid;gap:4px}
+.auctionProgress span{font-size:8px;font-weight:900;letter-spacing:1.5px;color:#8397b5}
+.auctionProgress strong{font-size:12px;color:#eff4ff;font-variant-numeric:tabular-nums}
+.auctionProgress strong small{font-size:10px;font-weight:600;color:#8fa2bf}
+.auctionProgressTrack{height:7px;border-radius:99px;background:#1b2b42;overflow:hidden}
+.auctionProgressTrack i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#f5c400,#f89a35);transition:width .35s ease}
+.auctionOverviewPage>.sectionHead{margin-bottom:18px}
+.auctionOverviewPage>.sectionHead>button{flex:0 0 auto}
+.playerPhoto{overflow:hidden;isolation:isolate}
+.playerPhoto img{object-fit:cover;object-position:center 18%;}
+@media(max-width:650px){
+ .shell{padding-left:12px;padding-right:12px}
+ .livePanel{padding:16px 13px}
+ .auctionProgress{grid-template-columns:1fr;gap:9px;padding:10px 12px}
+ .playerCard{min-width:0;gap:13px;padding:15px 13px}
+ .playerInfo{flex:1}
+ .playerInfo h2{overflow-wrap:anywhere;font-size:clamp(21px,6vw,29px)}
+ .playerInfo p{line-height:1.55;font-size:11px}
+ .playerCard .playerPhoto{width:76px;height:76px;flex:0 0 76px;border-radius:15px}
+ .micAnnouncerControls{align-items:flex-start;flex-wrap:wrap}
+ .micStatus{flex:1;min-width:150px}
+ .micActions{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+ .micActions button{min-width:0;padding:10px 8px;font-size:10px}
+ .bidBox{padding:18px 12px}
+ .amount{font-size:clamp(36px,11vw,52px)}
+ .auctionButtons{gap:8px}
+ .auctionButtons button{min-height:48px}
+}
+@media(max-width:380px){
+ .playerCard .playerPhoto{width:62px;height:62px;flex-basis:62px}
+ .playerTag{font-size:8px;letter-spacing:1px}
+ .timerControlHeading{gap:8px}
+}
+
+/* Mobile page navigation stays reachable without covering auction controls. */
+@media(max-width:650px){
+ html,body,#root,.app{max-width:100%;overflow-x:clip}
+ body{padding-bottom:calc(78px + env(safe-area-inset-bottom))}
+ .shell{width:100%;max-width:100%;min-width:0}
+ .mainNav{position:fixed;z-index:30;top:auto;bottom:max(8px,env(safe-area-inset-bottom));left:50%;width:min(calc(100% - 18px),620px);margin:0;padding:7px;transform:translateX(-50%);grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;border:1px solid #344764;border-radius:16px;background:#0b1423f2;box-shadow:0 12px 36px #0009;backdrop-filter:blur(16px)}
+ .mainNav button{min-width:0;min-height:52px;display:flex;flex-direction:column;justify-content:center;gap:3px;padding:5px 2px;border-radius:11px;font-size:8px;line-height:1.15;text-align:center;white-space:normal;overflow-wrap:anywhere}
+ .mainNav button span{font-size:7px;letter-spacing:.7px}
+ .mainNav button.active{box-shadow:0 3px 14px #f5c40026}
+ .mainNav.mainNavComplete{grid-template-columns:repeat(3,minmax(0,1fr));max-width:430px}
+ .displaySettingsButton{position:static;float:right;margin:0 0 10px 10px}
+ .appHeader:after{content:"";display:block;clear:both}
+ .displaySettingsPanel{position:fixed;top:auto;right:10px;bottom:calc(83px + env(safe-area-inset-bottom));width:min(270px,calc(100vw - 20px))}
+ .directoryPagination{align-items:stretch;flex-direction:column}
+ .directoryPagination>div{justify-content:space-between;gap:6px}
+ .directoryPagination>div button{flex:1;padding:8px 6px}
+ .directoryPlayerCard{align-items:flex-start}
+ .directoryPlayerStatus{max-width:104px;white-space:normal;text-align:center;line-height:1.25}
+ .directoryPlayerInfo strong{white-space:normal;overflow-wrap:anywhere}
+ .auctionRoomBar,.roomActionsGrid,.lateTeamGrid{min-width:0}
+ .lateTeamGrid{grid-template-columns:1fr}
+ .lateTeamGrid article{flex-wrap:wrap}
+ .lateTeamGrid article>div{flex-basis:calc(100% - 60px)}
+ .lateTeamGrid article>button{width:100%}
+ .setupTable{min-width:650px}
+ .tableWrap{-webkit-overflow-scrolling:touch}
+ .roomInviteActions{width:100%}
+ .roomInviteActions button{min-width:0}
+ .authFields input,.roomActionCard input,.directoryFilters input,.directoryFilters select{font-size:16px}
+ .teamPurchasesDropdown,.unsoldPlayersPanel,.hostAnnouncementComposer,.bidTimerPanel{max-width:100%}
+ .hostAnnouncementComposer>div{display:flex;flex-wrap:wrap;gap:8px}
+ .hostAnnouncementComposer>div small{width:100%}
+}
+
+/* Keep host actions in document flow so panel overflow cannot clip them. */
+.moreHostActions[open]{flex-basis:100%;margin-left:0}
+.moreHostActions>div{position:static;width:100%;margin-top:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
+@media(max-width:650px){
+ .moreHostActions>div{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .moreHostActions>div button{min-width:0;padding:10px 8px;white-space:normal}
+}
