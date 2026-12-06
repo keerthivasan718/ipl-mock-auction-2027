@@ -251,10 +251,11 @@ function App() {
   const [syncMessage, setSyncMessage] = useState("Connecting to shared auction room…");
   const [audioEnabled, setAudioEnabled] = useState(() => localStorage.getItem("ipl-auction-team-audio") !== "false");
   const teamAudioEnabledRef = useRef(localStorage.getItem("ipl-auction-team-audio") !== "false");
-  const [micAnnouncerEnabled, setMicAnnouncerEnabled] = useState(() => localStorage.getItem("ipl-auction-voice") === "true");
+  const [micAnnouncerEnabled, setMicAnnouncerEnabled] = useState(() => localStorage.getItem("ipl-auction-voice") !== "false");
   const [compactMode, setCompactMode] = useState(() => localStorage.getItem("ipl-auction-compact") === "true");
   const [reduceMotion, setReduceMotion] = useState(() => localStorage.getItem("ipl-auction-motion") === "true");
   const [showDisplaySettings, setShowDisplaySettings] = useState(false);
+  const [showSoundCheck, setShowSoundCheck] = useState(false);
   const lastSyncedJson = useRef("");
   const authUserIdRef = useRef("");
   const ownerBidRequestCount = useRef(0);
@@ -268,6 +269,7 @@ function App() {
   const audioContextRef = useRef(null);
   const announcedPlayerRef = useRef(null);
   const announcedResultRef = useRef(null);
+  const announcedBidRef = useRef("");
   const lastTickSecondRef = useRef(null);
   const lastResolvedSoundRef = useRef(null);
 
@@ -346,13 +348,6 @@ function App() {
     };
     unlockAuctionAudio();
     (melodies[team] || [523, 659, 784, 1047]).forEach((note, index) => window.setTimeout(() => playAuctionTone(note, index === 3 ? 0.3 : 0.16, "triangle", 0.065), index * 115));
-    if ("speechSynthesis" in window && typeof window.SpeechSynthesisUtterance !== "undefined") {
-      const cheers = { MI: "Aala re aala, Mumbai cha Raja aala!", CSK: "Chennai Super Kings! Whistle Podu!", RCB: "Ee Sala Cup Namde! Royal Challengers Bengaluru!", KKR: "Korbo, Lorbo, Jeetbo! Kolkata Knight Riders!", SRH: "Hyderabad! Sunrisers have won!", RR: "Halla Bol! Rajasthan Royals!", PBKS: "Punjab Kings! Chak de!", GT: "Aava De! Gujarat Titans!", DC: "Delhi Capitals! Let's go!", LSG: "Lucknow Super Giants! Let's go!" };
-      const cheer = new window.SpeechSynthesisUtterance(cheers[team] || `${team} have won the player!`);
-      cheer.rate = 1.08; cheer.pitch = 1.15; cheer.volume = 0.85;
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(cheer);
-    }
   }
 
   async function toggleTeamAudio() {
@@ -538,7 +533,7 @@ function App() {
     }
   }
 
-  function speakAuctionLine(line) {
+  function speakAuctionLine(line, onComplete) {
     if (!window.speechSynthesis || typeof window.SpeechSynthesisUtterance === "undefined") return false;
     window.speechSynthesis.cancel();
     const announcement = new window.SpeechSynthesisUtterance(line);
@@ -551,8 +546,30 @@ function App() {
     announcement.rate = 0.88;
     announcement.pitch = 0.82;
     announcement.volume = 1;
+    if (onComplete) {
+      let completed = false;
+      const finish = () => { if (completed) return; completed = true; onComplete(); };
+      announcement.onend = finish;
+      announcement.onerror = finish;
+    }
     window.speechSynthesis.speak(announcement);
     return true;
+  }
+
+  function announceAcceptedBid(team, amount, playerIndex = currentPlayerIndex) {
+    if (!micAnnouncerEnabled || !team) return;
+    const eventKey = `${playerIndex}:${team}:${amount}`;
+    if (announcedBidRef.current === eventKey) return;
+    announcedBidRef.current = eventKey;
+    speakAuctionLine(`Bid from ${team}. ${formatBid(amount)}.`);
+  }
+
+  function testTeamSound(team) {
+    teamAudioEnabledRef.current = true;
+    setAudioEnabled(true);
+    localStorage.setItem("ipl-auction-team-audio", "true");
+    unlockAuctionAudio();
+    if (!speakAuctionLine(`Sound check. Sold to ${team}.`, () => playTeamAnthem(team))) playTeamAnthem(team);
   }
 
   function announcePlayer(player) {
@@ -694,12 +711,12 @@ function App() {
     let lastRemoteAudioState = null;
     const applyRoom = (state, emitSounds = false) => {
       if (!active || !state || !Object.keys(state).length) return;
-      if (emitSounds && profileRef.current?.role !== "host") {
+      if (emitSounds) {
         const previous = lastRemoteAudioState;
         if (previous && state.currentPlayerIndex === previous.currentPlayerIndex
-            && state.bidTeam && state.bidTeam !== previous.bidTeam
-            && state.bidTeam !== profileRef.current?.franchise) {
-          playBidSound();
+            && state.bidTeam && state.bidTeam !== previous.bidTeam) {
+          if (state.bidTeam !== profileRef.current?.franchise) playBidSound();
+          announceAcceptedBid(state.bidTeam, state.currentBid, state.currentPlayerIndex);
         }
         const previousResultKey = previous?.lotResult
           ? previous.lotResult.status + ":" + previous.lotResult.playerIndex
@@ -708,8 +725,7 @@ function App() {
           ? state.lotResult.status + ":" + state.lotResult.playerIndex
           : null;
         if (nextResultKey && nextResultKey !== previousResultKey) {
-          if (state.lotResult.status === "SOLD") playTeamAnthem(state.lotResult.team);
-          else if (state.lotResult.status === "UNSOLD") playUnsoldHorn();
+          if (state.lotResult.status === "UNSOLD") playUnsoldHorn();
         }
       }
       lastRemoteAudioState = {
@@ -775,6 +791,8 @@ function App() {
               && Number(sharedState.currentBid) >= Number(latest.currentBid)) {
             setCurrentBid(Number(sharedState.currentBid));
             setBidTeam(sharedState.bidTeam);
+            playBidSound();
+            announceAcceptedBid(sharedState.bidTeam, sharedState.currentBid, sharedState.currentPlayerIndex);
             if (sharedState.bidTimer) {
               setBidTimer({ ...sharedState.bidTimer, durationSeconds: Number(sharedState.bidTimer.durationSeconds) || DEFAULT_BID_TIMER_SECONDS });
               setTimerDraft(Number(sharedState.bidTimer.durationSeconds) || DEFAULT_BID_TIMER_SECONDS);
@@ -852,7 +870,10 @@ function App() {
       } else {
         if (["owner", "co_owner"].includes(profile.role) && data) {
           if (Number.isFinite(data.currentBid)) setCurrentBid(data.currentBid);
-          if (data.bidTeam && TEAMS.includes(data.bidTeam)) setBidTeam(data.bidTeam);
+          if (data.bidTeam && TEAMS.includes(data.bidTeam)) {
+            setBidTeam(data.bidTeam);
+            announceAcceptedBid(data.bidTeam, data.currentBid, currentPlayerIndex);
+          }
           if (Array.isArray(data.bidHistory)) setBidHistory(data.bidHistory);
           if (data.bidTimer) {
             setBidTimer({ ...data.bidTimer, durationSeconds: Number(data.bidTimer.durationSeconds) || DEFAULT_BID_TIMER_SECONDS });
@@ -995,14 +1016,16 @@ function App() {
   }, [micAnnouncerEnabled, auctionStarted, currentPlayer]);
 
   useEffect(() => {
-    if (!micAnnouncerEnabled || !lotResult) return;
+    if (!lotResult) return;
     const resultKey = `${lotResult.status}:${lotResult.playerIndex}`;
     if (announcedResultRef.current === resultKey) return;
     announcedResultRef.current = resultKey;
-    const line = lotResult.status === "SOLD"
-      ? `Sold! ${lotResult.playerName} to ${lotResult.team} for ${formatBid(lotResult.amountLakh)}.`
-      : `${lotResult.playerName} is unsold.`;
-    speakAuctionLine(line);
+    if (lotResult.status === "SOLD") {
+      const playWinnerTheme = () => playTeamAnthem(lotResult.team);
+      if (!micAnnouncerEnabled || !speakAuctionLine(`Sold to ${lotResult.team}. ${lotResult.playerName}, ${formatBid(lotResult.amountLakh)}.`, playWinnerTheme)) playWinnerTheme();
+    } else if (micAnnouncerEnabled) {
+      speakAuctionLine(`${lotResult.playerName} is unsold.`);
+    }
   }, [micAnnouncerEnabled, lotResult]);
 
   useEffect(() => {
@@ -1319,7 +1342,7 @@ function App() {
     const resultSoundKey = currentPlayer.id || currentPlayerIndex;
     if (lastResolvedSoundRef.current !== resultSoundKey) {
       lastResolvedSoundRef.current = resultSoundKey;
-      if (hasBid) playTeamAnthem(bidTeam); else playUnsoldHorn();
+      if (!hasBid) playUnsoldHorn();
     }
     setLotResult(hasBid
       ? { playerName: currentPlayer.player_name, status: "SOLD", team: bidTeam, amountLakh: currentBid, playerIndex: currentPlayerIndex }
@@ -1535,6 +1558,7 @@ function App() {
     }
     const nextBid = bidTeam ? getNextBid(Number(currentBid)) : Number(currentBid);
     if (profile.role === "host") {
+      announceAcceptedBid(team, nextBid, currentPlayerIndex);
       setBidHistory((previous) => [...previous, {
         playerId: currentPlayer.id,
         playerName: currentPlayer.player_name,
@@ -1564,7 +1588,8 @@ function App() {
           <div className="sub">THE AUCTION ROOM <span className="headerDot">●</span> LIVE MANAGEMENT CONSOLE</div>
           <div className="headerMeta"><span className="liveIndicator"></span> AUCTION CONTROL <span className="metaDivider">/</span> {players.length} PLAYERS DATABASE</div>
           <button className="displaySettingsButton" onClick={() => setShowDisplaySettings((value) => !value)} aria-expanded={showDisplaySettings}>⚙ Display</button>
-          {showDisplaySettings && <div className="displaySettingsPanel"><strong>Display settings</strong><label><input type="checkbox" checked={compactMode} onChange={(event) => { setCompactMode(event.target.checked); localStorage.setItem("ipl-auction-compact", String(event.target.checked)); }} /> Compact dashboard</label><label><input type="checkbox" checked={reduceMotion} onChange={(event) => { setReduceMotion(event.target.checked); localStorage.setItem("ipl-auction-motion", String(event.target.checked)); }} /> Reduce motion</label><label><input type="checkbox" checked={micAnnouncerEnabled} onChange={toggleMicAnnouncer} disabled={!speechVoiceAvailable} /> Auction voice calls</label><small>Display preferences are saved on this device</small></div>}
+          {showDisplaySettings && <div className="displaySettingsPanel"><strong>Display settings</strong><label><input type="checkbox" checked={compactMode} onChange={(event) => { setCompactMode(event.target.checked); localStorage.setItem("ipl-auction-compact", String(event.target.checked)); }} /> Compact dashboard</label><label><input type="checkbox" checked={reduceMotion} onChange={(event) => { setReduceMotion(event.target.checked); localStorage.setItem("ipl-auction-motion", String(event.target.checked)); }} /> Reduce motion</label><label><input type="checkbox" checked={micAnnouncerEnabled} onChange={toggleMicAnnouncer} disabled={!speechVoiceAvailable} /> Auction voice calls</label><button className="secondary" onClick={() => setShowSoundCheck((open) => !open)}>{showSoundCheck ? "Hide team sound check" : "Test team sounds"}</button><small>Voice, bid and result calls can be turned off here.</small></div>}
+          {showSoundCheck && <section className="teamSoundCheckPanel" aria-label="Team sound check"><div><strong>TEAM SOUND CHECK</strong><small>Tap a team to hear the sold call and its winner sting.</small></div><div className="soundCheckGrid">{TEAMS.map((team) => <button key={team} type="button" style={{ "--team-color": TEAM_COLORS[team] }} onClick={() => testTeamSound(team)}><span>{team}</span><small>Test sound</small></button>)}</div></section>}
           {session && activeRoom && profile?.role === "host" && auctionStarted && !isRoomArchived && <div className="headerMeta"><button className="danger resetAuctionButton" disabled={authBusy} onClick={resetAuction}>↻ RESET THIS AUCTION</button></div>}
         </header>
 
@@ -1707,9 +1732,9 @@ function App() {
               </section>}
               <div className="micAnnouncerControls">
                 <div className={micAnnouncerEnabled ? "micSignal micSignalLive" : "micSignal"} aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-                <div className="micStatus"><strong>{!speechVoiceAvailable ? "VOICE NOT AVAILABLE" : micAnnouncerEnabled ? "AUCTIONEER LIVE" : "AUCTIONEER OFF"}</strong><span>{!speechVoiceAvailable ? "This browser has no speech voice" : micAnnouncerEnabled ? "Player and result calls enabled" : "Turn on voice player calls"}</span></div>
+                <div className="micStatus"><strong>{!speechVoiceAvailable ? "VOICE NOT AVAILABLE" : micAnnouncerEnabled ? "AUCTIONEER LIVE" : "AUCTIONEER OFF"}</strong><span>{!speechVoiceAvailable ? "This browser has no speech voice" : micAnnouncerEnabled ? "Player, bid and sold calls enabled" : "Turn on player, bid and sold calls"}</span></div>
                 <div className="micActions">
-                  <button className={audioEnabled ? "micToggle active" : "micToggle"} onClick={toggleTeamAudio} aria-pressed={audioEnabled}>{audioEnabled ? "♫ Team cheers on" : "♫ Team cheers off"}</button>
+                  <button className={audioEnabled ? "micToggle active" : "micToggle"} onClick={toggleTeamAudio} aria-pressed={audioEnabled}>{audioEnabled ? "♫ Team themes on" : "♫ Team themes off"}</button>
                   <button className={micAnnouncerEnabled ? "micToggle active" : "micToggle"} onClick={toggleMicAnnouncer} aria-pressed={micAnnouncerEnabled} disabled={!speechVoiceAvailable}>{micAnnouncerEnabled ? "◉ Voice On" : "◉ Enable Voice"}</button>
                   <button className="secondary micReplay" onClick={() => announcePlayer(currentPlayer)} disabled={!speechVoiceAvailable}>{"▶ Announce Player"}</button>
                 </div>

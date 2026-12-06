@@ -11,6 +11,7 @@ A real-time IPL auction room for franchise owners and a Host. The app keeps the 
 - Franchise owners can place validated bids for their claimed team; they cannot directly write shared room state.
 - Searchable player directory with set and auction-status filters.
 - Live sold/unsold, bid-count, spend, highest-sale, and top-spender summaries.
+- Synthesized bid and team-win sounds, optional voice calls, and a team sound-check panel.
 - Recent accepted-bid history and downloadable CSV results.
 - Shared host announcements and a responsive live auction dashboard.
 - Unsold-player selection and a separate unsold auction round.
