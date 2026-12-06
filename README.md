@@ -26,15 +26,16 @@ A real-time IPL auction room for franchise owners and a Host. The app keeps the 
    3. `fix-shuffled-player-overseas-validation.sql`
    4. `unsold_auction.sql`
    5. `multi-room-auctions.sql`
+   6. `late-team-join-and-co-owners.sql` to enable late team selection and co-ownership.
 5. In Supabase Auth settings, enable anonymous sign-ins so guests can create rooms, host auctions, join rooms, and claim franchises. Configure CAPTCHA/rate limits before opening guest access publicly.
 6. Start the app with `npm run dev`.
 
-When updating an existing Supabase project, run `multi-room-auctions.sql` after the earlier scripts. This adds room-scoped memberships and auctions and disables the old single-room RPCs. Existing team claims in the old room are not carried into a new room.
+When updating an existing Supabase project, run `multi-room-auctions.sql` after the earlier scripts, then run `late-team-join-and-co-owners.sql`. These add room-scoped memberships and auctions, disable the old single-room RPCs, and enable co-ownership and late team claims. Existing team claims in the old room are not carried into a new room.
 
 ## Roles and controls
 
 - **Host:** the signed-in user, including an anonymous guest, who creates a room. May start, pause/resume, and reset the auction; set the bid timer; manage franchise claims; publish announcements; and edit purse and roster slots. Guest Host access is tied to that browser's saved session.
-- **Franchise owner:** a room member who claims one available team before the Host starts. Registered accounts and signed guest sessions can claim and bid. The database validates the team, bid increment, purse, squad capacity, and overseas-player limit.
+- **Franchise owner:** a room member who claims a team before or after the Host starts. Multiple members can co-own a team and share its purse, squad, and bids. Registered accounts and signed guest sessions can claim and bid. The database validates the team, bid increment, purse, squad capacity, and overseas-player limit.
 - **Viewer:** a signed-in member or guest who joins with the invite link/code. Viewers can watch without selecting a team.
 
 Guests can participate and host without an email or password, but their identity is temporary and tied to the current browser session. Keep the same browser session to retain access to guest-hosted rooms; use a registered account for reliable access across devices.
